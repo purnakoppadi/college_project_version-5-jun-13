@@ -169,7 +169,7 @@ async function apiRequest(action, params = {}, options = {}) {
  * Determine if an action is read-only (GET) or write (POST)
  */
 function isReadAction(action) {
-  const readActions = ["getStudents", "getUsers"];
+  const readActions = ["getStudents", "getUsers", "getAuditLogs"];
   return readActions.includes(action);
 }
 
@@ -337,9 +337,15 @@ async function updateWorkflowStep(rank, field, value, studentPhone = "", parentP
 
     console.log(`[API] Updating workflow for rank ${rank}:`, updates);
 
+    const session = JSON.parse(localStorage.getItem("sts-session") || "{}");
+    const userEmail = session.email || "";
+    const userRole = session.role || "";
+
     const data = await apiRequest("updateWorkflow", {
       rank: rank,
-      updates: updates
+      updates: updates,
+      userEmail: userEmail,
+      userRole: userRole
     }, { method: "POST" });
 
     if (data && data.success) {
@@ -359,6 +365,51 @@ async function updateWorkflowStep(rank, field, value, studentPhone = "", parentP
       success: false,
       error: error.message
     };
+  }
+}
+
+// --------------------------------------------
+// Search and Audit Logs
+// --------------------------------------------
+
+/**
+ * Search students by query
+ * @param {string} query
+ * @returns {Promise<Array>}
+ */
+async function searchStudent(query) {
+  try {
+    if (!query) return [];
+    console.log(`[API] Searching students for: ${query}`);
+    
+    const data = await apiRequest("searchStudent", { query }, { method: "POST" });
+    if (data && data.success && Array.isArray(data.students)) {
+      return data.students;
+    }
+    return [];
+  } catch (error) {
+    console.error("[API] searchStudent exception:", error);
+    return [];
+  }
+}
+
+/**
+ * Fetch all audit logs
+ * @returns {Promise<Array>}
+ */
+async function fetchAuditLogs() {
+  try {
+    console.log("[API] Fetching audit logs...");
+    const data = await retryOperation(() => 
+      apiRequest("getAuditLogs", {}, { method: "GET" })
+    );
+    if (data && data.success && Array.isArray(data.logs)) {
+      return data.logs;
+    }
+    return [];
+  } catch (error) {
+    console.error("[API] fetchAuditLogs exception:", error);
+    return [];
   }
 }
 

@@ -27,6 +27,7 @@
 
 const STUDENTS_SHEET_NAME = "Students";
 const USERS_SHEET_NAME = "Users";
+const AUDIT_LOGS_SHEET_NAME = "AuditLogs";
 
 // Column indices for Students sheet (0-indexed in code, but 1-indexed in Sheets)
 const STUDENTS_COLUMNS = {
@@ -54,6 +55,17 @@ const USERS_COLUMNS = {
   name: 3,        // D
   branchAccess: 4,// E (comma-separated branches)
   active: 5       // F (Yes/No)
+};
+
+// Column indices for AuditLogs sheet
+const AUDIT_COLUMNS = {
+  timestamp: 0,
+  userEmail: 1,
+  userRole: 2,
+  studentRank: 3,
+  branch: 4,
+  action: 5,
+  details: 6
 };
 
 // ============================================
@@ -91,6 +103,37 @@ function initializeSheets() {
     ];
     userSheet.getRange(2, 1, 1, 6).setValues([defaultAdmin]);
   }
+  
+  // Create AuditLogs sheet if it doesn't exist
+  if (!spreadsheet.getSheetByName(AUDIT_LOGS_SHEET_NAME)) {
+    const auditSheet = spreadsheet.insertSheet(AUDIT_LOGS_SHEET_NAME);
+    const auditHeaders = ["Timestamp", "UserEmail", "UserRole", "StudentRank", "Branch", "Action", "Details"];
+    auditSheet.getRange(1, 1, 1, auditHeaders.length).setValues([auditHeaders]);
+  }
+}
+
+// ============================================
+// AUDIT LOGGING
+// ============================================
+
+function logAction(userEmail, role, rank, branch, action, details) {
+  try {
+    const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+    const auditSheet = spreadsheet.getSheetByName(AUDIT_LOGS_SHEET_NAME);
+    if (!auditSheet) return;
+    
+    auditSheet.appendRow([
+      formatDateForExport(new Date()),
+      userEmail || "System",
+      role || "System",
+      rank || "",
+      branch || "",
+      action || "",
+      details || ""
+    ]);
+  } catch (error) {
+    console.error("Failed to log action:", error);
+  }
 }
 
 // ============================================
@@ -106,6 +149,10 @@ function doGet(e) {
     
     if (action === "getUsers") {
       return handleGetUsers();
+    }
+    
+    if (action === "getAuditLogs") {
+      return handleGetAuditLogs();
     }
     
     // Default: getStudents
@@ -184,6 +231,14 @@ function doPost(e) {
 
     if (action === "importStudents") {
       return handleImportStudents(request);
+    }
+
+    if (action === "searchStudent") {
+      return handleSearchStudent(request);
+    }
+    
+    if (action === "getAuditLogs") {
+      return handleGetAuditLogs();
     }
 
     // All other actions are workflow updates
@@ -441,16 +496,24 @@ function handleWorkflowUpdate(request) {
 
   const row = studentRowIndex + 1; // Convert to 1-indexed
   const updatedRow = data[studentRowIndex];
+  
+  let actionName = "";
+  let actionDetails = "";
+  const branchValue = updatedRow[STUDENTS_COLUMNS.branch];
 
   if (updates && typeof updates === "object") {
     if (updates.Reported === "Yes" || updates.Reported === true) {
       updatedRow[STUDENTS_COLUMNS.reported] = "Yes";
       updatedRow[STUDENTS_COLUMNS.reportedTime] = new Date();
+      actionName = "ARRIVED";
+      actionDetails = "Student reported";
     }
 
     if (updates.PhoneStep === "Yes" || updates.PhoneStep === true) {
       updatedRow[STUDENTS_COLUMNS.phoneStep] = "Yes";
       updatedRow[STUDENTS_COLUMNS.phoneStepTime] = new Date();
+      actionName = "PHONE_STEP";
+      actionDetails = "Phone verification completed";
     }
 
     if (updates.StudentPhone) {
@@ -464,11 +527,15 @@ function handleWorkflowUpdate(request) {
     if (updates.ScanningStep === "Yes" || updates.ScanningStep === true) {
       updatedRow[STUDENTS_COLUMNS.scanningStep] = "Yes";
       updatedRow[STUDENTS_COLUMNS.scanningStepTime] = new Date();
+      actionName = "SCANNING_STEP";
+      actionDetails = "Documents scanned";
     }
 
     if (updates.FinalVerification === "Yes" || updates.FinalVerification === true) {
       updatedRow[STUDENTS_COLUMNS.finalVerification] = "Yes";
       updatedRow[STUDENTS_COLUMNS.finalVerificationTime] = new Date();
+      actionName = "FINAL_VERIFICATION";
+      actionDetails = "Final verification completed";
     }
   } else {
     // Backward-compatible payload format
@@ -476,6 +543,8 @@ function handleWorkflowUpdate(request) {
       case "reported":
         updatedRow[STUDENTS_COLUMNS.reported] = true;
         updatedRow[STUDENTS_COLUMNS.reportedTime] = new Date();
+        actionName = "ARRIVED";
+        actionDetails = "Student reported";
         break;
 
       case "phoneStep":
@@ -483,16 +552,22 @@ function handleWorkflowUpdate(request) {
         updatedRow[STUDENTS_COLUMNS.phoneStepTime] = new Date();
         updatedRow[STUDENTS_COLUMNS.studentPhone] = studentPhone;
         updatedRow[STUDENTS_COLUMNS.parentPhone] = parentPhone;
+        actionName = "PHONE_STEP";
+        actionDetails = "Phone verification completed";
         break;
 
       case "scanningStep":
         updatedRow[STUDENTS_COLUMNS.scanningStep] = true;
         updatedRow[STUDENTS_COLUMNS.scanningStepTime] = new Date();
+        actionName = "SCANNING_STEP";
+        actionDetails = "Documents scanned";
         break;
 
       case "finalVerification":
         updatedRow[STUDENTS_COLUMNS.finalVerification] = true;
         updatedRow[STUDENTS_COLUMNS.finalVerificationTime] = new Date();
+        actionName = "FINAL_VERIFICATION";
+        actionDetails = "Final verification completed";
         break;
 
       default:
@@ -506,6 +581,10 @@ function handleWorkflowUpdate(request) {
 
   // Write back to sheet
   studentsSheet.getRange(row, 1, 1, updatedRow.length).setValues([updatedRow]);
+
+  if (actionName && request.userEmail) {
+    logAction(request.userEmail, request.userRole, rank, branchValue, actionName, actionDetails);
+  }
 
   return createResponse({
     success: true,
@@ -561,4 +640,85 @@ function createResponse(data) {
   return ContentService
     .createTextOutput(JSON.stringify(data))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+// ============================================
+// SEARCH AND AUDIT LOGS
+// ============================================
+
+function handleSearchStudent(request) {
+  const { query } = request;
+  if (!query) {
+    return createResponse({ success: false, error: "Search query required" });
+  }
+
+  const q = String(query).toLowerCase().trim();
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  const studentsSheet = spreadsheet.getSheetByName(STUDENTS_SHEET_NAME);
+  
+  if (!studentsSheet) {
+    return createResponse({ success: false, error: "Students sheet not found" });
+  }
+
+  const data = studentsSheet.getDataRange().getValues();
+  if (data.length < 2) {
+    return createResponse({ success: true, students: [] });
+  }
+
+  const results = [];
+  
+  for (let i = 1; i < data.length; i++) {
+    const row = data[i];
+    const rank = String(row[STUDENTS_COLUMNS.rank] || "").toLowerCase();
+    const name = String(row[STUDENTS_COLUMNS.name] || "").toLowerCase();
+    const studentPhone = String(row[STUDENTS_COLUMNS.studentPhone] || "").toLowerCase();
+    const parentPhone = String(row[STUDENTS_COLUMNS.parentPhone] || "").toLowerCase();
+    
+    if (rank.includes(q) || name.includes(q) || studentPhone.includes(q) || parentPhone.includes(q)) {
+      results.push({
+        Rank: row[STUDENTS_COLUMNS.rank],
+        Name: row[STUDENTS_COLUMNS.name],
+        Branch: row[STUDENTS_COLUMNS.branch],
+        Reported: row[STUDENTS_COLUMNS.reported] === true || row[STUDENTS_COLUMNS.reported] === "TRUE" || row[STUDENTS_COLUMNS.reported] === "Yes",
+        ReportedTime: formatDateForExport(row[STUDENTS_COLUMNS.reportedTime]),
+        StudentPhone: row[STUDENTS_COLUMNS.studentPhone],
+        ParentPhone: row[STUDENTS_COLUMNS.parentPhone],
+        PhoneStep: row[STUDENTS_COLUMNS.phoneStep] === true || row[STUDENTS_COLUMNS.phoneStep] === "TRUE" || row[STUDENTS_COLUMNS.phoneStep] === "Yes",
+        PhoneStepTime: formatDateForExport(row[STUDENTS_COLUMNS.phoneStepTime]),
+        ScanningStep: row[STUDENTS_COLUMNS.scanningStep] === true || row[STUDENTS_COLUMNS.scanningStep] === "TRUE" || row[STUDENTS_COLUMNS.scanningStep] === "Yes",
+        ScanningStepTime: formatDateForExport(row[STUDENTS_COLUMNS.scanningStepTime]),
+        FinalVerification: row[STUDENTS_COLUMNS.finalVerification] === true || row[STUDENTS_COLUMNS.finalVerification] === "TRUE" || row[STUDENTS_COLUMNS.finalVerification] === "Yes",
+        FinalVerificationTime: formatDateForExport(row[STUDENTS_COLUMNS.finalVerificationTime]),
+        Status: row[STUDENTS_COLUMNS.status]
+      });
+    }
+  }
+
+  return createResponse({ success: true, students: results });
+}
+
+function handleGetAuditLogs() {
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  const auditSheet = spreadsheet.getSheetByName(AUDIT_LOGS_SHEET_NAME);
+  
+  if (!auditSheet) {
+    return createResponse({ success: false, error: "AuditLogs sheet not found" });
+  }
+
+  const data = auditSheet.getDataRange().getValues();
+  if (data.length < 2) {
+    return createResponse({ success: true, logs: [] });
+  }
+
+  const logs = data.slice(1).map(row => ({
+    Timestamp: row[AUDIT_COLUMNS.timestamp],
+    UserEmail: row[AUDIT_COLUMNS.userEmail],
+    UserRole: row[AUDIT_COLUMNS.userRole],
+    StudentRank: row[AUDIT_COLUMNS.studentRank],
+    Branch: row[AUDIT_COLUMNS.branch],
+    Action: row[AUDIT_COLUMNS.action],
+    Details: row[AUDIT_COLUMNS.details]
+  }));
+  
+  return createResponse({ success: true, logs: logs.reverse() });
 }

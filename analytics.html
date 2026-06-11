@@ -26,6 +26,7 @@
         </div>
         <div class="nav-links">
           <a href="index.html" class="nav-link">Workflow Queue</a>
+          
           <a href="analytics.html" class="nav-link nav-link--active">Analytics</a>
           <a href="import.html" class="nav-link">Import Students</a>
           <a href="admin.html" class="nav-link" id="admin-link" style="display: none;">Admin</a>
@@ -44,7 +45,16 @@
   </nav>
 
   <main class="main-content">
-    <section class="progress-section" id="progress-section">
+    <!-- TAB NAVIGATION -->
+    <div class="tabs-nav" style="display: flex; gap: 16px; margin-bottom: 24px; border-bottom: 1px solid var(--card-border); padding-bottom: 8px;">
+      <button class="tab-btn tab-btn--active" data-target="tab-analytics" style="background:none; border:none; padding:8px 16px; font-size:16px; font-weight:600; cursor:pointer; color:var(--primary); border-bottom:3px solid var(--primary);">Analytics</button>
+      <button class="tab-btn" data-target="tab-reports" style="background:none; border:none; padding:8px 16px; font-size:16px; font-weight:600; cursor:pointer; color:var(--text-secondary);">Reports</button>
+      <button class="tab-btn" data-target="tab-logs" style="background:none; border:none; padding:8px 16px; font-size:16px; font-weight:600; cursor:pointer; color:var(--text-secondary);">Audit Logs</button>
+    </div>
+
+    <!-- TAB: ANALYTICS -->
+    <div class="tab-pane tab-pane--active" id="tab-analytics" style="display: block;">
+      <section class="progress-section" id="progress-section">
       <div class="progress-header">
         <span class="progress-header__label">Overall Completion</span>
         <span class="progress-header__value" id="progress-percent">0%</span>
@@ -112,19 +122,74 @@
       <h2 class="section-title">Branch Daily Analytics</h2>
       <div class="branch-daily-grid" id="branch-daily-analytics"></div>
     </section>
+  </div> <!-- End of Analytics Tab -->
 
-    <footer class="footer">
-      <span>Built for EAPCET Counselling Process</span>
-      <span class="footer__separator">&middot;</span>
-      <span>Student Tracking System</span>
-    </footer>
+    <!-- TAB: REPORTS -->
+    <div class="tab-pane" id="tab-reports" style="display: none;">
+      <div class="admin-card" style="margin-top: 24px;">
+        <div class="admin-card__header">
+          <h2 class="section-title">Data Exports</h2>
+          <p class="admin-card__subtitle">Download full system reports</p>
+        </div>
+        <div class="config-grid">
+          <div class="config-item">
+            <h3 class="config-item__title">Full Student Export</h3>
+            <p class="config-item__description">Export all student workflow data as CSV.</p>
+            <button class="btn btn--primary" id="export-students-btn" style="width: 100%;">
+              Export Students
+            </button>
+          </div>
+          <div class="config-item">
+            <h3 class="config-item__title">Audit Logs Export</h3>
+            <p class="config-item__description">Export complete workflow audit trail as CSV.</p>
+            <button class="btn btn--secondary" id="export-logs-btn" style="width: 100%;">
+              Export Audit Logs
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB: LOGS -->
+    <div class="tab-pane" id="tab-logs" style="display: none;">
+      <div class="admin-card" style="margin-top: 24px;">
+        <div class="admin-card__header">
+          <h2 class="section-title">System Audit Logs</h2>
+          <button class="btn btn--secondary" id="refresh-logs-btn">Refresh Logs</button>
+        </div>
+        <div class="table-wrapper">
+          <table class="student-table">
+            <thead>
+              <tr>
+                <th>TIMESTAMP</th>
+                <th>USER</th>
+                <th>ROLE</th>
+                <th>STUDENT RANK</th>
+                <th>BRANCH</th>
+                <th>ACTION</th>
+              </tr>
+            </thead>
+            <tbody id="logs-tbody">
+              <tr>
+                <td colspan="6">
+                  <div class="empty-state">
+                    <div class="empty-state__icon">📄</div>
+                    <div class="empty-state__text">Loading audit logs...</div>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   </main>
 
   <div class="toast-container" id="toast-container"></div>
 
   <script src="access-control.js"></script>
   <script>
-    const session = requireRole(["admin", "hod"]);
+    const session = requireRole(["admin", "hod", "volunteer"]);
     if (session && session.role === "admin") {
       document.getElementById("admin-link").style.display = "inline-block";
     }

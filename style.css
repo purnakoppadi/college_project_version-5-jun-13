@@ -1753,3 +1753,61 @@ svg {
     min-width: 1100px;
   }
 }
+
+/* =========================================
+   USER DROPDOWN
+========================================= */
+.user-dropdown {
+  position: relative;
+  display: inline-block;
+}
+
+.user-dropdown__toggle {
+  background: transparent;
+  border: 1px solid var(--card-border);
+  color: var(--text);
+  font-weight: 600;
+  padding: 8px 16px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.user-dropdown__menu {
+  display: none;
+  position: absolute;
+  right: 0;
+  top: 100%;
+  margin-top: 8px;
+  background: var(--card-bg);
+  min-width: 160px;
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-md);
+  z-index: 1000;
+  overflow: hidden;
+}
+
+.user-dropdown--active .user-dropdown__menu {
+  display: block;
+}
+
+.user-dropdown__menu button {
+  width: 100%;
+  padding: 12px 16px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  color: #ef4444; /* Red color for logout */
+  font-weight: 600;
+  cursor: pointer;
+  font-size: 14px;
+  transition: background var(--transition);
+}
+
+.user-dropdown__menu button:hover {
+  background: rgba(239, 68, 68, 0.1);
+}

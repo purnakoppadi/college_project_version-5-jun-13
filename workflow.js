@@ -287,6 +287,24 @@ function renderStudents(list) {
           ? "btn btn--sm btn--action btn--active"
           : "btn btn--sm btn--action btn--disabled";
 
+      const session = getSession();
+      const isReadOnly = session && session.role !== "volunteer";
+      
+      const actionButtonsHtml = isReadOnly ? "" : `
+              <button class="${reportClass}" data-action="report" data-rank="${rank}" onclick="markArrived('${rank}')" ${!workflow.canReport ? "disabled" : ""} title="Mark student as arrived">
+                ${reported ? "✓ Arrived" : "Mark Arrived"}
+              </button>
+              <button class="${phoneClass}" data-action="phone" data-rank="${rank}" onclick="completePhoneStep('${rank}')" ${!workflow.canPhone ? "disabled" : ""} title="Collect phone numbers">
+                ${phoneStep ? "✓ Phone" : "Phone Step"}
+              </button>
+              <button class="${scanClass}" data-action="scan" data-rank="${rank}" onclick="completeScan('${rank}')" ${!workflow.canScan ? "disabled" : ""} title="Mark documents scanned">
+                ${scanningStep ? "✓ Scan" : "Scan Complete"}
+              </button>
+              <button class="${verifyClass}" data-action="verify" data-rank="${rank}" onclick="completeFinal('${rank}')" ${!workflow.canVerify ? "disabled" : ""} title="Mark as verified">
+                ${finalVerification ? "✓ Verify" : "Final Verify"}
+              </button>
+      `;
+
       return `
         <tr class="student-row student-row--${status.toLowerCase().replace(" ", "-")}">
           <td>
@@ -308,18 +326,10 @@ function renderStudents(list) {
           </td>
           <td>
             <div class="action-btns">
-              <button class="${reportClass}" data-action="report" data-rank="${rank}" onclick="markArrived('${rank}')" ${!workflow.canReport ? "disabled" : ""} title="Mark student as arrived">
-                ${reported ? "✓ Arrived" : "Mark Arrived"}
+              <button class="btn btn--sm btn--secondary" onclick="viewTimeline('${btoa(encodeURIComponent(JSON.stringify(student)))}')" title="View complete timeline">
+                Details
               </button>
-              <button class="${phoneClass}" data-action="phone" data-rank="${rank}" onclick="completePhoneStep('${rank}')" ${!workflow.canPhone ? "disabled" : ""} title="Collect phone numbers">
-                ${phoneStep ? "✓ Phone" : "Phone Step"}
-              </button>
-              <button class="${scanClass}" data-action="scan" data-rank="${rank}" onclick="completeScan('${rank}')" ${!workflow.canScan ? "disabled" : ""} title="Mark documents scanned">
-                ${scanningStep ? "✓ Scan" : "Scan Complete"}
-              </button>
-              <button class="${verifyClass}" data-action="verify" data-rank="${rank}" onclick="completeFinal('${rank}')" ${!workflow.canVerify ? "disabled" : ""} title="Mark as verified">
-                ${finalVerification ? "✓ Verify" : "Final Verify"}
-              </button>
+              ${actionButtonsHtml}
             </div>
           </td>
         </tr>
@@ -521,6 +531,58 @@ async function savePhoneStep() {
   }
 
   await completePhoneStep(rank, studentPhone, parentPhone);
+}
+
+// ============================================
+// TIMELINE MODAL
+// ============================================
+
+function viewTimeline(base64Data) {
+  try {
+    const student = JSON.parse(decodeURIComponent(atob(base64Data)));
+    
+    document.getElementById("tl-name").textContent = student.Name || student.name || "—";
+    document.getElementById("tl-rank").textContent = student.Rank || student.rank || "—";
+    document.getElementById("tl-branch").textContent = student.Branch || student.branch || "—";
+    document.getElementById("tl-status").textContent = student.Status || getStatus(student);
+    document.getElementById("tl-sphone").textContent = student.StudentPhone || student.studentPhone || "—";
+    document.getElementById("tl-pphone").textContent = student.ParentPhone || student.parentPhone || "—";
+
+    const container = document.getElementById("timeline-container");
+    
+    const steps = [
+      { title: "Arrived", done: isStepComplete(student.Reported || student.reported), time: student.ReportedTime || student.reportedTime },
+      { title: "Phone Collection", done: isStepComplete(student.PhoneStep || student.phoneStep), time: student.PhoneStepTime || student.phoneStepTime },
+      { title: "Documents Scanned", done: isStepComplete(student.ScanningStep || student.scanningStep), time: student.ScanningStepTime || student.scanningStepTime },
+      { title: "Final Verification", done: isStepComplete(student.FinalVerification || student.finalVerification), time: student.FinalVerificationTime || student.finalVerificationTime }
+    ];
+
+    container.innerHTML = steps.map(step => {
+      const isDone = step.done;
+      const icon = isDone ? "✓" : "○";
+      const timeStr = (isDone && step.time) ? formatDateTime(step.time) : "Pending";
+      const cls = isDone ? "timeline-step timeline-step--done" : "timeline-step";
+      
+      return `
+        <div class="${cls}">
+          <div class="timeline-icon">${icon}</div>
+          <div class="timeline-content">
+            <div class="timeline-title">${step.title}</div>
+            <div class="timeline-time">${timeStr}</div>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    const modal = document.getElementById("timeline-modal");
+    modal.classList.add("modal--active");
+  } catch (e) {
+    console.error("Error displaying timeline", e);
+  }
+}
+
+function closeTimelineModal() {
+  document.getElementById("timeline-modal").classList.remove("modal--active");
 }
 
 // ============================================

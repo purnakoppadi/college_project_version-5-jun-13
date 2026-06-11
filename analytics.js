@@ -588,22 +588,8 @@ async function loadStudents(options = {}) {
     showToast(`✓ Loaded ${students.length} students`, "success");
   }
 
-  const session = getSession ? getSession() : null;
-  let filtered = students;
   visibleBranches = BRANCHES.slice(1);
-  if (session && session.role === "hod" && Array.isArray(session.branchAccess)) {
-    const allowed = session.branchAccess
-      .map((branch) => normalizeBranch(branch))
-      .filter((branch) => branch && branch !== "ALL");
-    const allowedSet = new Set(allowed);
-
-    if (allowedSet.size) {
-      visibleBranches = allowed;
-      filtered = students.filter((student) =>
-        allowedSet.has(normalizeBranch(student.Branch || student.branch))
-      );
-    }
-  }
+  const filtered = students; // HOD and Admin now see all branches
 
   updateAnalytics(filtered);
   document.body.classList.remove("is-loading");
@@ -614,8 +600,199 @@ async function loadStudents(options = {}) {
 // ============================================
 
 document.addEventListener("DOMContentLoaded", () => {
+  setupTabs();
+  setupLogs();
+  setupExports();
   updateDateTime();
   setInterval(updateDateTime, 60000);
   loadStudents();
   setInterval(() => loadStudents({ silent: true }), 30000);
 });
+
+// ============================================
+// TABS
+// ============================================
+
+function setupTabs() {
+  const tabBtns = document.querySelectorAll(".tab-btn");
+  const tabPanes = document.querySelectorAll(".tab-pane");
+
+  tabBtns.forEach(btn => {
+    btn.addEventListener("click", () => {
+      tabBtns.forEach(b => {
+        b.classList.remove("tab-btn--active");
+        b.style.color = "var(--text-secondary)";
+        b.style.borderBottom = "none";
+      });
+      tabPanes.forEach(p => {
+        p.classList.remove("tab-pane--active");
+        p.style.display = "none";
+      });
+
+      btn.classList.add("tab-btn--active");
+      btn.style.color = "var(--primary)";
+      btn.style.borderBottom = "3px solid var(--primary)";
+
+      const targetId = btn.getAttribute("data-target");
+      const targetPane = document.getElementById(targetId);
+      if (targetPane) {
+        targetPane.classList.add("tab-pane--active");
+        targetPane.style.display = "block";
+      }
+
+      if (targetId === "tab-logs") {
+        loadAuditLogs();
+      }
+    });
+  });
+}
+
+// ============================================
+// AUDIT LOGS
+// ============================================
+
+function setupLogs() {
+  const refreshBtn = document.getElementById("refresh-logs-btn");
+  if (refreshBtn) {
+    refreshBtn.addEventListener("click", loadAuditLogs);
+  }
+}
+
+async function loadAuditLogs() {
+  const tbody = document.getElementById("logs-tbody");
+  if (!tbody) return;
+
+  tbody.innerHTML = `
+    <tr>
+      <td colspan="6">
+        <div class="empty-state">
+          <div class="empty-state__icon">⏳</div>
+          <div class="empty-state__text">Loading audit logs...</div>
+        </div>
+      </td>
+    </tr>
+  `;
+
+  const logs = await fetchAuditLogs();
+
+  if (!logs || logs.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="6">
+          <div class="empty-state">
+            <div class="empty-state__icon">📄</div>
+            <div class="empty-state__text">No audit logs found.</div>
+          </div>
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  tbody.innerHTML = logs.map(log => {
+    return `
+      <tr>
+        <td>${formatDateTime(log.Timestamp) || "—"}</td>
+        <td>${log.UserEmail || "—"}</td>
+        <td>${log.UserRole || "—"}</td>
+        <td>${log.StudentRank || "—"}</td>
+        <td>${log.Branch || "—"}</td>
+        <td>
+          <span style="font-weight: 600; color: var(--primary);">${log.Action || "—"}</span><br/>
+          <span style="font-size: 12px; color: var(--text-secondary);">${log.Details || ""}</span>
+        </td>
+      </tr>
+    `;
+  }).join("");
+}
+
+// ============================================
+// EXPORTS
+// ============================================
+
+function setupExports() {
+  const expStudents = document.getElementById("export-students-btn");
+  if (expStudents) {
+    expStudents.addEventListener("click", exportStudents);
+  }
+
+  const expLogs = document.getElementById("export-logs-btn");
+  if (expLogs) {
+    expLogs.addEventListener("click", exportLogs);
+  }
+}
+
+async function exportStudents() {
+  try {
+    const btn = document.getElementById("export-students-btn");
+    btn.textContent = "Exporting...";
+    btn.disabled = true;
+
+    const result = await fetchStudents();
+    if (!Array.isArray(result) || result.length === 0) {
+      alert("No student data to export.");
+      btn.textContent = "Export Students";
+      btn.disabled = false;
+      return;
+    }
+
+    const headers = [
+      "Rank", "Name", "Branch", "Reported", "ReportedTime",
+      "StudentPhone", "ParentPhone", "PhoneStep", "PhoneStepTime",
+      "ScanningStep", "ScanningStepTime", "FinalVerification", "FinalVerificationTime", "Status"
+    ];
+
+    const rows = result.map(student => headers.map(header => student[header] || ""));
+    const csvContent = [headers, ...rows].map(row =>
+      row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(",")
+    ).join("\n");
+
+    triggerDownload(csvContent, "student_workflow_export.csv");
+    
+    btn.textContent = "Export Students";
+    btn.disabled = false;
+  } catch (e) {
+    console.error(e);
+    alert("Export failed.");
+  }
+}
+
+async function exportLogs() {
+  try {
+    const btn = document.getElementById("export-logs-btn");
+    btn.textContent = "Exporting...";
+    btn.disabled = true;
+
+    const result = await fetchAuditLogs();
+    if (!Array.isArray(result) || result.length === 0) {
+      alert("No audit logs to export.");
+      btn.textContent = "Export Audit Logs";
+      btn.disabled = false;
+      return;
+    }
+
+    const headers = ["Timestamp", "UserEmail", "UserRole", "StudentRank", "Branch", "Action", "Details"];
+    
+    const rows = result.map(log => headers.map(header => log[header] || ""));
+    const csvContent = [headers, ...rows].map(row =>
+      row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(",")
+    ).join("\n");
+
+    triggerDownload(csvContent, "audit_logs_export.csv");
+    
+    btn.textContent = "Export Audit Logs";
+    btn.disabled = false;
+  } catch (e) {
+    console.error(e);
+    alert("Export failed.");
+  }
+}
+
+function triggerDownload(csvContent, filename) {
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}

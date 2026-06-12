@@ -147,13 +147,15 @@ function updateDateTime() {
 // ============================================
 
 function getWorkflowState(student) {
+  const hasToken = !!student.TokenNumber;
   const reported = isStepComplete(student.Reported || student.reported);
   const phoneStep = isStepComplete(student.PhoneStep || student.phoneStep);
   const scanningStep = isStepComplete(student.ScanningStep || student.scanningStep);
   const finalVerification = isStepComplete(student.FinalVerification || student.finalVerification);
 
   return {
-    canReport: !reported,
+    canGenerateToken: !hasToken,
+    canReport: hasToken && !reported,
     canPhone: reported && !phoneStep,
     canScan: phoneStep && !scanningStep,
     canVerify: scanningStep && !finalVerification
@@ -217,19 +219,26 @@ function filterStudents(list = students) {
     const branch = normalizeString(student.Branch || student.branch);
     const studentPhone = normalizeString(student.StudentPhone || student.studentPhone);
     const parentPhone = normalizeString(student.ParentPhone || student.parentPhone);
+    const token = normalizeString(student.TokenNumber);
 
-    return [name, rank, branch, studentPhone, parentPhone].some((value) =>
-      value.includes(query)
+    return [name, rank, branch, studentPhone, parentPhone, token].some((value) =>
+      value && value.includes(query)
     );
   });
 }
 
 function renderStudents(list) {
   const tbody = document.getElementById("student-tbody");
+  const table = document.getElementById("student-table");
+  const cardContainer = document.getElementById("student-card-container");
   const countEl = document.getElementById("student-count");
-  if (!tbody || !countEl) return;
+  if (!tbody || !countEl || !table || !cardContainer) return;
 
   countEl.textContent = `${list.length} student records shown`;
+
+  // Processing card is now handled by handleProcessingSearch() independently.
+  
+  table.style.display = "table";
 
   if (list.length === 0) {
     tbody.innerHTML = `
@@ -256,68 +265,22 @@ function renderStudents(list) {
       const branchClass = branchKey ? `cell-branch cell-branch--${branchKey}` : "cell-branch";
       const reported = isStepComplete(student.Reported || student.reported);
       const reportedTime = student.ReportedTime || student.reportedTime || "";
-      const phoneStep = isStepComplete(student.PhoneStep || student.phoneStep);
-      const phoneStepTime = student.PhoneStepTime || student.phoneStepTime || "";
-      const studentPhone = student.StudentPhone || student.studentPhone || "";
-      const parentPhone = student.ParentPhone || student.parentPhone || "";
-      const scanningStep = isStepComplete(student.ScanningStep || student.scanningStep);
-      const scanningStepTime = student.ScanningStepTime || student.scanningStepTime || "";
-      const finalVerification = isStepComplete(student.FinalVerification || student.finalVerification);
-      const finalVerificationTime = student.FinalVerificationTime || student.finalVerificationTime || "";
-
-      const workflow = getWorkflowState(student);
-      const reportClass = reported
-        ? "btn btn--sm btn--action btn--completed"
-        : workflow.canReport
-          ? "btn btn--sm btn--action btn--active"
-          : "btn btn--sm btn--action btn--disabled";
-      const phoneClass = phoneStep
-        ? "btn btn--sm btn--action btn--completed"
-        : workflow.canPhone
-          ? "btn btn--sm btn--action btn--active"
-          : "btn btn--sm btn--action btn--disabled";
-      const scanClass = scanningStep
-        ? "btn btn--sm btn--action btn--completed"
-        : workflow.canScan
-          ? "btn btn--sm btn--action btn--active"
-          : "btn btn--sm btn--action btn--disabled";
-      const verifyClass = finalVerification
-        ? "btn btn--sm btn--action btn--completed"
-        : workflow.canVerify
-          ? "btn btn--sm btn--action btn--active"
-          : "btn btn--sm btn--action btn--disabled";
-
-      const session = getSession();
-      const isReadOnly = session && session.role !== "volunteer";
+      const token = student.TokenNumber || "";
+      const hasToken = !!token;
       
-      const actionButtonsHtml = isReadOnly ? "" : `
-              <button class="${reportClass}" data-action="report" data-rank="${rank}" onclick="markArrived('${rank}')" ${!workflow.canReport ? "disabled" : ""} title="Mark student as arrived">
-                ${reported ? "✓ Arrived" : "Mark Arrived"}
-              </button>
-              <button class="${phoneClass}" data-action="phone" data-rank="${rank}" onclick="completePhoneStep('${rank}')" ${!workflow.canPhone ? "disabled" : ""} title="Collect phone numbers">
-                ${phoneStep ? "✓ Phone" : "Phone Step"}
-              </button>
-              <button class="${scanClass}" data-action="scan" data-rank="${rank}" onclick="completeScan('${rank}')" ${!workflow.canScan ? "disabled" : ""} title="Mark documents scanned">
-                ${scanningStep ? "✓ Scan" : "Scan Complete"}
-              </button>
-              <button class="${verifyClass}" data-action="verify" data-rank="${rank}" onclick="completeFinal('${rank}')" ${!workflow.canVerify ? "disabled" : ""} title="Mark as verified">
-                ${finalVerification ? "✓ Verify" : "Final Verify"}
-              </button>
-      `;
-
+      let tokenBadge = hasToken ? `<span class="token-badge">${token}</span>` : "—";
+      
       return `
         <tr class="student-row student-row--${status.toLowerCase().replace(" ", "-")}">
+          <td>${tokenBadge}</td>
+          <td>${rank || "—"}</td>
           <td>
             <div class="cell-name">
               <div class="cell-name__text">${name || "—"}</div>
-              <div class="cell-name__meta">Rank: ${rank || "—"}</div>
             </div>
           </td>
           <td><span class="${branchClass}">${branch || "—"}</span></td>
           <td>${renderStepCell(reported, reportedTime)}</td>
-          <td>${renderPhoneCell(studentPhone, parentPhone, phoneStep, phoneStepTime)}</td>
-          <td>${renderStepCell(scanningStep, scanningStepTime)}</td>
-          <td>${renderStepCell(finalVerification, finalVerificationTime)}</td>
           <td>
             <span class="status-badge ${statusClass}">
               <span class="status-badge__dot"></span>
@@ -326,10 +289,9 @@ function renderStudents(list) {
           </td>
           <td>
             <div class="action-btns">
-              <button class="btn btn--sm btn--secondary" onclick="viewTimeline('${btoa(encodeURIComponent(JSON.stringify(student)))}')" title="View complete timeline">
+              <button class="btn btn--sm btn--secondary" onclick="viewTimeline('${btoa(encodeURIComponent(JSON.stringify(student)))}')">
                 Details
               </button>
-              ${actionButtonsHtml}
             </div>
           </td>
         </tr>
@@ -343,9 +305,273 @@ function renderStudents(list) {
   tbody.classList.add("table-fade");
 }
 
+// ============================================
+// PROCESSING PANEL LOGIC
+// ============================================
+
+function updateStatsStrip() {
+  const container = document.getElementById("processing-stats-strip");
+  if (!container) return;
+  
+  const todayQueue = students.length;
+  const waiting = students.filter(s => {
+    const st = getStatus(s);
+    return st === "Pending" || st === "Arrived";
+  }).length;
+  const inProgress = students.filter(s => getStatus(s) === "In Progress").length;
+  const completed = students.filter(s => getStatus(s) === "Completed").length;
+  
+  container.innerHTML = `
+    <div class="stat-mini-card">
+      <div class="stat-mini-card__value">${todayQueue}</div>
+      <div class="stat-mini-card__label">Today's Queue</div>
+    </div>
+    <div class="stat-mini-card">
+      <div class="stat-mini-card__value" style="color: var(--warning);">${waiting}</div>
+      <div class="stat-mini-card__label">Waiting</div>
+    </div>
+    <div class="stat-mini-card">
+      <div class="stat-mini-card__value" style="color: var(--primary);">${inProgress}</div>
+      <div class="stat-mini-card__label">In Progress</div>
+    </div>
+    <div class="stat-mini-card">
+      <div class="stat-mini-card__value" style="color: var(--success);">${completed}</div>
+      <div class="stat-mini-card__label">Completed</div>
+    </div>
+  `;
+}
+
+function handleProcessingSearch() {
+  const input = document.getElementById("processing-search-input");
+  const container = document.getElementById("processing-panel-container");
+  if (!input || !container) return;
+  
+  updateStatsStrip();
+
+  const query = normalizeString(input.value);
+  if (!query) {
+    container.style.display = "none";
+    container.innerHTML = "";
+    return;
+  }
+
+  const matches = students.filter(student => {
+    const name = normalizeString(student.Name || student.name);
+    const rank = normalizeString(student.Rank || student.rank);
+    const token = normalizeString(student.TokenNumber);
+    return [name, rank, token].some(val => val && val.includes(query));
+  });
+
+  const exactMatches = matches.filter(student => {
+    const name = normalizeString(student.Name || student.name);
+    const rank = normalizeString(student.Rank || student.rank);
+    const token = normalizeString(student.TokenNumber);
+    return name === query || rank === query || token === query;
+  });
+
+  // Use exact match if available, otherwise fallback to partial match if only 1 exists
+  const finalMatch = exactMatches.length === 1 ? exactMatches : (matches.length === 1 ? matches : []);
+
+  if (finalMatch.length === 1) {
+    container.style.display = "block";
+    container.innerHTML = renderProcessingCard(finalMatch[0]);
+  } else {
+    container.style.display = "block";
+    container.innerHTML = `<div style="padding: 16px; color: var(--warning); font-weight: 600; border: 1px solid var(--warning); border-radius: 8px; background: rgba(255,165,0,0.1);">Could not find exactly 1 student. Please try a specific Token or Rank.</div>`;
+  }
+}
+
+// Ensure processing input handles Enter key
+document.addEventListener("DOMContentLoaded", () => {
+  const processingInput = document.getElementById("processing-search-input");
+  if (processingInput) {
+    processingInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") handleProcessingSearch();
+    });
+  }
+});
+
+function renderProcessingCard(student) {
+  const status = getStatus(student);
+  const name = student.Name || student.name || "";
+  const rank = student.Rank || student.rank || "";
+  const branch = student.Branch || student.branch || "";
+  const token = student.TokenNumber || "";
+  const hasToken = !!token;
+  
+  const workflow = getWorkflowState(student);
+  
+  const reported = isStepComplete(student.Reported || student.reported);
+  const reportedTime = student.ReportedTime || student.reportedTime || "Pending";
+  
+  const phoneStep = isStepComplete(student.PhoneStep || student.phoneStep);
+  const phoneStepTime = student.PhoneStepTime || student.phoneStepTime || "Pending";
+  
+  const scanningStep = isStepComplete(student.ScanningStep || student.scanningStep);
+  const scanningStepTime = student.ScanningStepTime || student.scanningStepTime || "Pending";
+  
+  const finalVerification = isStepComplete(student.FinalVerification || student.finalVerification);
+  const finalVerificationTime = student.FinalVerificationTime || student.finalVerificationTime || "Pending";
+  
+  const tokenGeneratedTime = student.TokenGeneratedTime || student.tokenGeneratedTime || "Pending";
+
+  const session = getSession();
+  const isVolunteer = session && session.role === "volunteer";
+  const isReadOnly = session && session.role !== "volunteer";
+
+  // If final verification is completed, lock all buttons
+  const isLocked = finalVerification;
+
+  let actionButtonsHtml = "";
+  if (!isReadOnly) {
+    if (!hasToken) {
+      actionButtonsHtml += `
+        <button class="btn--workflow-action btn--action-green" data-action="generate" data-rank="${rank}" onclick="generateTokenHandler('${rank}', '${branch}')" title="Generate new token">
+          🎟 Generate Token
+        </button>
+      `;
+    }
+    
+    actionButtonsHtml += `
+          <button class="btn--workflow-action btn--action-blue" data-action="report" data-rank="${rank}" onclick="markArrived('${rank}')" ${!workflow.canReport || isLocked ? "disabled" : ""} title="Mark student as arrived">
+            ${reported ? "✅ Arrived" : "📍 Mark Arrived"}
+          </button>
+          <button class="btn--workflow-action btn--action-purple" data-action="phone" data-rank="${rank}" onclick="completePhoneStep('${rank}')" ${!workflow.canPhone || isLocked ? "disabled" : ""} title="Collect phone numbers">
+            ${phoneStep ? "✅ Phone Step" : "📞 Phone Step"}
+          </button>
+          <button class="btn--workflow-action btn--action-emerald" data-action="scan" data-rank="${rank}" onclick="completeScan('${rank}')" ${!workflow.canScan || isLocked ? "disabled" : ""} title="Mark documents scanned">
+            ${scanningStep ? "✅ Scan Complete" : "🖨 Scan Documents"}
+          </button>
+          <button class="btn--workflow-action btn--action-green" data-action="verify" data-rank="${rank}" onclick="completeFinal('${rank}')" ${!workflow.canVerify || isLocked ? "disabled" : ""} title="Mark as verified">
+            ${finalVerification ? "✅ Verified" : "🎓 Final Verify"}
+          </button>
+    `;
+  }
+
+  // Determine status color
+  let statusColor = "var(--text-secondary)";
+  if (status === "Completed") statusColor = "var(--success)";
+  if (status === "In Progress") statusColor = "var(--primary)";
+  if (status === "Pending") statusColor = "var(--warning)";
+
+  return `
+    <div class="processing-panel-wrapper">
+      <div class="processing-card">
+        <div class="processing-card__header">
+          <div class="processing-card__student-info">
+            <div class="student-avatar">👤</div>
+            <div>
+              <div class="processing-card__title">
+                ${name}
+                <span class="status-badge-header" style="background: ${statusColor}22; color: ${statusColor}; border: 1px solid ${statusColor}55;">
+                  ${status === 'Completed' ? '🟢' : status === 'In Progress' ? '🔵' : '🟡'} ${status}
+                </span>
+              </div>
+              <div class="processing-card__subtitle">
+                <span>🎓 Rank: ${rank}</span>
+                <span>🏢 Branch: ${branch}</span>
+              </div>
+            </div>
+          </div>
+          ${hasToken ? `<div class="premium-token-badge">🎟 TOKEN: ${token}</div>` : ""}
+        </div>
+        
+        <div class="processing-card__body">
+          <div class="processing-card__left">
+            <div class="workflow-progress-bar">
+              <div class="progress-step ${hasToken ? 'active' : ''}">🎟 Token</div>
+              <div class="progress-arrow">→</div>
+              <div class="progress-step ${reported ? 'active' : ''}">📍 Arrived</div>
+              <div class="progress-arrow">→</div>
+              <div class="progress-step ${phoneStep ? 'active' : ''}">📞 Phone</div>
+              <div class="progress-arrow">→</div>
+              <div class="progress-step ${scanningStep ? 'active' : ''}">🖨 Scan</div>
+              <div class="progress-arrow">→</div>
+              <div class="progress-step ${finalVerification ? 'active' : ''}">🎓 Verify</div>
+            </div>
+
+            <div class="info-mini-cards-grid">
+              <div class="info-mini-card">
+                <span class="info-mini-card__label">📞 Student Phone</span>
+                <span class="info-mini-card__value">${formatPhone(student.StudentPhone || student.studentPhone)}</span>
+              </div>
+              <div class="info-mini-card">
+                <span class="info-mini-card__label">👨‍👩‍👧 Parent Phone</span>
+                <span class="info-mini-card__value">${formatPhone(student.ParentPhone || student.parentPhone)}</span>
+              </div>
+              <div class="info-mini-card">
+                <span class="info-mini-card__label">📊 Current Status</span>
+                <span class="info-mini-card__value" style="color: ${statusColor};">${status}</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="processing-card__right">
+            <div class="vertical-timeline">
+              <div class="vertical-timeline-item">
+                <div class="timeline-connector ${hasToken ? 'active' : ''}"></div>
+                <div class="timeline-icon ${hasToken ? 'done' : ''}">${hasToken ? '✓' : '○'}</div>
+                <div class="timeline-content">
+                  <div class="timeline-title ${hasToken ? '' : 'pending'}">${hasToken ? '🟢 Token Generated' : '⚪ Token Pending'}</div>
+                  <div class="timeline-time">${hasToken ? tokenGeneratedTime : ''}</div>
+                </div>
+              </div>
+              <div class="vertical-timeline-item">
+                <div class="timeline-connector ${reported ? 'active' : ''}"></div>
+                <div class="timeline-icon ${reported ? 'done' : ''}">${reported ? '✓' : '○'}</div>
+                <div class="timeline-content">
+                  <div class="timeline-title ${reported ? '' : 'pending'}">${reported ? '🟢 Arrived' : '⚪ Arrival Pending'}</div>
+                  <div class="timeline-time">${reported ? reportedTime : ''}</div>
+                </div>
+              </div>
+              <div class="vertical-timeline-item">
+                <div class="timeline-connector ${phoneStep ? 'active' : ''}"></div>
+                <div class="timeline-icon ${phoneStep ? 'done' : ''}">${phoneStep ? '✓' : '○'}</div>
+                <div class="timeline-content">
+                  <div class="timeline-title ${phoneStep ? '' : 'pending'}">${phoneStep ? '🟢 Phone Completed' : '⚪ Phone Step Pending'}</div>
+                  <div class="timeline-time">${phoneStep ? phoneStepTime : ''}</div>
+                </div>
+              </div>
+              <div class="vertical-timeline-item">
+                <div class="timeline-connector ${scanningStep ? 'active' : ''}"></div>
+                <div class="timeline-icon ${scanningStep ? 'done' : ''}">${scanningStep ? '✓' : '○'}</div>
+                <div class="timeline-content">
+                  <div class="timeline-title ${scanningStep ? '' : 'pending'}">${scanningStep ? '🟢 Scan Completed' : '⚪ Scan Pending'}</div>
+                  <div class="timeline-time">${scanningStep ? scanningStepTime : ''}</div>
+                </div>
+              </div>
+              <div class="vertical-timeline-item">
+                <div class="timeline-connector ${finalVerification ? 'active' : ''}"></div>
+                <div class="timeline-icon ${finalVerification ? 'done' : ''}">${finalVerification ? '✓' : '○'}</div>
+                <div class="timeline-content">
+                  <div class="timeline-title ${finalVerification ? '' : 'pending'}">${finalVerification ? '🟢 Final Verification' : '⚪ Verification Pending'}</div>
+                  <div class="timeline-time">${finalVerification ? finalVerificationTime : ''}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        ${!isReadOnly ? `
+        <div class="processing-card__actions">
+          ${actionButtonsHtml}
+        </div>
+        ` : ''}
+      </div>
+    </div>
+  `;
+}
+
 function updateDashboard() {
   const filtered = filterStudents(students);
+  updateStatsStrip();
   renderStudents(filtered);
+  
+  // Re-run processing search if input exists so the card updates after action
+  const pInput = document.getElementById("processing-search-input");
+  if (pInput && pInput.value.trim() !== "") {
+    handleProcessingSearch();
+  }
 }
 
 // ============================================
@@ -353,19 +579,49 @@ function updateDashboard() {
 // ============================================
 
 function setActionButtonLoading(rank, action, isLoading) {
-  const button = document.querySelector(
+  const buttons = document.querySelectorAll(
     `button[data-action="${action}"][data-rank="${rank}"]`
   );
-  if (!button) return;
+  if (!buttons.length) return;
 
-  if (isLoading) {
-    button.dataset.originalText = button.textContent;
-    button.textContent = "Updating...";
-    button.classList.add("btn--loading");
-    button.disabled = true;
-  } else {
-    button.textContent = button.dataset.originalText || button.textContent;
-    button.classList.remove("btn--loading");
+  buttons.forEach(button => {
+    if (isLoading) {
+      button.dataset.originalText = button.textContent;
+      button.textContent = "Updating...";
+      button.classList.add("btn--loading");
+      button.disabled = true;
+    } else {
+      button.textContent = button.dataset.originalText || button.textContent;
+      button.classList.remove("btn--loading");
+    }
+  });
+}
+
+async function generateTokenHandler(rank, branch) {
+  try {
+    const student = students.find(s => (s.Rank || s.rank) == rank);
+    if (!student) return;
+
+    if (student.TokenNumber) return;
+
+    setActionButtonLoading(rank, "generate", true);
+    const result = await generateToken(rank, branch);
+    if (result.success) {
+      student.TokenNumber = result.token;
+      student.TokenGeneratedTime = result.tokenGeneratedTime;
+      showToast(`✓ Token ${result.token} generated successfully`);
+      updateDashboard();
+      setTimeout(() => {
+        loadStudents({ silent: true });
+      }, 1500);
+    } else {
+      setActionButtonLoading(rank, "generate", false);
+      showToast(result.error || "Failed to generate token.", "error");
+    }
+  } catch (error) {
+    console.error("generateTokenHandler error:", error);
+    setActionButtonLoading(rank, "generate", false);
+    showToast("Unexpected error. Please try again.", "error");
   }
 }
 
@@ -551,6 +807,7 @@ function viewTimeline(base64Data) {
     const container = document.getElementById("timeline-container");
     
     const steps = [
+      { title: "Token Generated", done: !!student.TokenNumber, time: student.TokenGeneratedTime },
       { title: "Arrived", done: isStepComplete(student.Reported || student.reported), time: student.ReportedTime || student.reportedTime },
       { title: "Phone Collection", done: isStepComplete(student.PhoneStep || student.phoneStep), time: student.PhoneStepTime || student.phoneStepTime },
       { title: "Documents Scanned", done: isStepComplete(student.ScanningStep || student.scanningStep), time: student.ScanningStepTime || student.scanningStepTime },

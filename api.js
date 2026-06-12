@@ -369,6 +369,55 @@ async function updateWorkflowStep(rank, field, value, studentPhone = "", parentP
 }
 
 // --------------------------------------------
+// Token Generation
+// --------------------------------------------
+
+/**
+ * Generate a token for a student
+ * @param {string} rank - Student rank
+ * @param {string} branch - Student branch
+ * @returns {Promise<Object>} { success, token, tokenGeneratedTime, error }
+ */
+async function generateToken(rank, branch) {
+  try {
+    if (!rank || !branch) {
+      return { success: false, error: "Rank and Branch are required" };
+    }
+
+    console.log(`[API] Generating token for rank ${rank}, branch ${branch}`);
+
+    const session = JSON.parse(localStorage.getItem("sts-session") || "{}");
+    const userEmail = session.email || "";
+    const userRole = session.role || "";
+
+    const data = await apiRequest("generateToken", {
+      rank: rank,
+      branch: branch,
+      userEmail: userEmail,
+      userRole: userRole
+    }, { method: "POST" });
+
+    if (data && data.success) {
+      console.log(`[API] Token generated: ${data.token}`);
+      return data;
+    }
+
+    console.error(`[API] Token generation failed for rank ${rank}:`, data);
+    return {
+      success: false,
+      error: (data && data.error) || "Failed to generate token"
+    };
+  } catch (error) {
+    console.error("[API] generateToken exception:", error);
+    safeShowToast("Failed to generate token. Check your connection.", "error");
+    return {
+      success: false,
+      error: error.message
+    };
+  }
+}
+
+// --------------------------------------------
 // Search and Audit Logs
 // --------------------------------------------
 
@@ -381,7 +430,7 @@ async function searchStudent(query) {
   try {
     if (!query) return [];
     console.log(`[API] Searching students for: ${query}`);
-    
+
     const data = await apiRequest("searchStudent", { query }, { method: "POST" });
     if (data && data.success && Array.isArray(data.students)) {
       return data.students;
@@ -400,7 +449,7 @@ async function searchStudent(query) {
 async function fetchAuditLogs() {
   try {
     console.log("[API] Fetching audit logs...");
-    const data = await retryOperation(() => 
+    const data = await retryOperation(() =>
       apiRequest("getAuditLogs", {}, { method: "GET" })
     );
     if (data && data.success && Array.isArray(data.logs)) {

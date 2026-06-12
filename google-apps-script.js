@@ -44,7 +44,9 @@ const STUDENTS_COLUMNS = {
   scanningStepTime: 10, // K
   finalVerification: 11, // L
   finalVerificationTime: 12, // M
-  status: 13         // N
+  status: 13,        // N
+  tokenNumber: 14,   // O
+  tokenGeneratedTime: 15 // P
 };
 
 // Column indices for Users sheet (0-indexed)
@@ -81,7 +83,8 @@ function initializeSheets() {
     const studentHeaders = [
       "Rank", "Name", "Branch", "Reported", "ReportedTime",
       "StudentPhone", "ParentPhone", "PhoneStep", "PhoneStepTime",
-      "ScanningStep", "ScanningStepTime", "FinalVerification", "FinalVerificationTime", "Status"
+      "ScanningStep", "ScanningStepTime", "FinalVerification", "FinalVerificationTime", "Status",
+      "TokenNumber", "TokenGeneratedTime"
     ];
     studentSheet.getRange(1, 1, 1, studentHeaders.length).setValues([studentHeaders]);
   }
@@ -195,7 +198,9 @@ function handleGetStudents() {
       ScanningStepTime: formatDateForExport(row[STUDENTS_COLUMNS.scanningStepTime]),
       FinalVerification: row[STUDENTS_COLUMNS.finalVerification] === true || row[STUDENTS_COLUMNS.finalVerification] === "TRUE" || row[STUDENTS_COLUMNS.finalVerification] === "Yes",
       FinalVerificationTime: formatDateForExport(row[STUDENTS_COLUMNS.finalVerificationTime]),
-      Status: row[STUDENTS_COLUMNS.status]
+      Status: row[STUDENTS_COLUMNS.status],
+      TokenNumber: row[STUDENTS_COLUMNS.tokenNumber] || "",
+      TokenGeneratedTime: formatDateForExport(row[STUDENTS_COLUMNS.tokenGeneratedTime])
     };
   });
 
@@ -239,6 +244,10 @@ function doPost(e) {
     
     if (action === "getAuditLogs") {
       return handleGetAuditLogs();
+    }
+    
+    if (action === "generateToken") {
+      return handleGenerateToken(request);
     }
 
     // All other actions are workflow updates
@@ -444,7 +453,9 @@ function handleImportStudents(request) {
       "",
       "No",
       "",
-      "Pending"
+      "Pending",
+      "",
+      ""
     ]);
   });
 
@@ -458,6 +469,90 @@ function handleImportStudents(request) {
     total: students.length,
     inserted: rowsToAdd.length,
     duplicates: duplicateCount
+  });
+}
+
+// ============================================
+// TOKEN GENERATION HANDLER
+// ============================================
+
+function handleGenerateToken(request) {
+  const { rank, branch, userEmail, userRole } = request;
+  
+  if (!rank || !branch) {
+    return createResponse({ success: false, error: "Rank and Branch are required" });
+  }
+
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  const studentsSheet = spreadsheet.getSheetByName(STUDENTS_SHEET_NAME);
+  
+  if (!studentsSheet) {
+    return createResponse({ success: false, error: "Students sheet not found" });
+  }
+
+  const data = studentsSheet.getDataRange().getValues();
+  if (data.length < 2) {
+    return createResponse({ success: false, error: "No students found" });
+  }
+
+  // Find student row
+  let studentRowIndex = -1;
+  let maxTokenSeq = 0;
+  const year = new Date().getFullYear();
+  const branchPrefix = `${year}-${String(branch).trim().toUpperCase()}-`;
+
+  for (let i = 1; i < data.length; i++) {
+    const row = data[i];
+    if (row[STUDENTS_COLUMNS.rank] == rank) {
+      studentRowIndex = i;
+    }
+    
+    const existingToken = String(row[STUDENTS_COLUMNS.tokenNumber] || "");
+    if (existingToken.startsWith(branchPrefix)) {
+      const seqStr = existingToken.substring(branchPrefix.length);
+      const seq = parseInt(seqStr, 10);
+      if (!isNaN(seq) && seq > maxTokenSeq) {
+        maxTokenSeq = seq;
+      }
+    }
+  }
+
+  if (studentRowIndex === -1) {
+    return createResponse({ success: false, error: "Student not found" });
+  }
+
+  const updatedRow = data[studentRowIndex];
+  
+  // Verify token doesn't already exist
+  if (updatedRow[STUDENTS_COLUMNS.tokenNumber]) {
+    return createResponse({ success: false, error: "Token already generated for this student" });
+  }
+
+  // Generate new token
+  const nextSeq = maxTokenSeq + 1;
+  const nextToken = `${branchPrefix}${String(nextSeq).padStart(3, '0')}`;
+  const genTime = new Date();
+
+  // Make sure row array is long enough
+  while (updatedRow.length <= STUDENTS_COLUMNS.tokenGeneratedTime) {
+    updatedRow.push("");
+  }
+
+  updatedRow[STUDENTS_COLUMNS.tokenNumber] = nextToken;
+  updatedRow[STUDENTS_COLUMNS.tokenGeneratedTime] = genTime;
+
+  // Write back row
+  const rowNum = studentRowIndex + 1;
+  studentsSheet.getRange(rowNum, 1, 1, updatedRow.length).setValues([updatedRow]);
+
+  if (userEmail) {
+    logAction(userEmail, userRole, rank, branch, "GENERATE_TOKEN", `Token ${nextToken} generated`);
+  }
+
+  return createResponse({
+    success: true,
+    token: nextToken,
+    tokenGeneratedTime: formatDateForExport(genTime)
   });
 }
 
@@ -674,7 +769,9 @@ function handleSearchStudent(request) {
     const studentPhone = String(row[STUDENTS_COLUMNS.studentPhone] || "").toLowerCase();
     const parentPhone = String(row[STUDENTS_COLUMNS.parentPhone] || "").toLowerCase();
     
-    if (rank.includes(q) || name.includes(q) || studentPhone.includes(q) || parentPhone.includes(q)) {
+    const token = String(row[STUDENTS_COLUMNS.tokenNumber] || "").toLowerCase();
+    
+    if (rank.includes(q) || name.includes(q) || studentPhone.includes(q) || parentPhone.includes(q) || token.includes(q)) {
       results.push({
         Rank: row[STUDENTS_COLUMNS.rank],
         Name: row[STUDENTS_COLUMNS.name],
@@ -689,7 +786,9 @@ function handleSearchStudent(request) {
         ScanningStepTime: formatDateForExport(row[STUDENTS_COLUMNS.scanningStepTime]),
         FinalVerification: row[STUDENTS_COLUMNS.finalVerification] === true || row[STUDENTS_COLUMNS.finalVerification] === "TRUE" || row[STUDENTS_COLUMNS.finalVerification] === "Yes",
         FinalVerificationTime: formatDateForExport(row[STUDENTS_COLUMNS.finalVerificationTime]),
-        Status: row[STUDENTS_COLUMNS.status]
+        Status: row[STUDENTS_COLUMNS.status],
+        TokenNumber: row[STUDENTS_COLUMNS.tokenNumber] || "",
+        TokenGeneratedTime: formatDateForExport(row[STUDENTS_COLUMNS.tokenGeneratedTime])
       });
     }
   }

@@ -64,9 +64,30 @@
 
   <main class="main-content">
     <section class="table-section" id="table-section">
-      <div class="table-header">
+      
+      <!-- Student Processing Panel -->
+      <div class="processing-panel-section" id="processing-panel-section">
+        <div class="processing-panel-header">
+          <h2 class="table-header__title">Student Processing Panel</h2>
+          <p style="color: var(--text-secondary); margin-top: 4px; font-size: 14px;">Find a student by precise Token, Rank, or Name to generate their token and process workflow steps.</p>
+          <div class="processing-search-wrapper premium-search-wrapper">
+            <span class="search-icon-large">🔍</span>
+            <input type="text" id="processing-search-input" class="premium-search-input" placeholder="Search by Token, Rank, or Name..." autocomplete="off" />
+            <button class="btn btn--primary premium-search-btn" onclick="handleProcessingSearch()">Search</button>
+          </div>
+          <div class="search-helper-text">
+            Examples: <strong>2026-CSE-001</strong>, <strong>1001</strong>, <strong>Rajesh Kumar</strong>
+          </div>
+        </div>
+        
+        <div id="processing-stats-strip" class="processing-stats-strip"></div>
+        
+        <div id="processing-panel-container" style="display: none;"></div>
+      </div>
+      
+      <div class="table-header" style="margin-top: 32px;">
         <div class="table-header__left">
-          <h2 class="table-header__title">Status Filters</h2>
+          <h2 class="table-header__title">Live Workflow Queue</h2>
         </div>
 
         <div class="filter-group" id="filter-group">
@@ -76,23 +97,23 @@
           <button class="filter-btn" id="filter-completed" data-filter="Completed"><span class="filter-btn__dot filter-btn__dot--completed"></span> Completed</button>
         </div>
       </div>
-
+      
       <div class="table-wrapper">
         <table class="student-table" id="student-table">
           <thead>
             <tr>
+              <th>TOKEN</th>
+              <th>RANK</th>
               <th>NAME</th>
               <th>BRANCH</th>
               <th>REPORTED</th>
-              <th>PHONE</th>
-              <th>SCAN</th>
-              <th>FINAL</th>
               <th>STATUS</th>
               <th>ACTIONS</th>
             </tr>
           </thead>
           <tbody id="student-tbody"></tbody>
         </table>
+        <div id="student-card-container" class="student-card-container" style="display: none;"></div>
       </div>
     </section>
 

@@ -250,9 +250,15 @@ function calculateDailyStats(list) {
     completed: 0,
     inProgress: 0,
     pending: 0,
-    avgCompletionMinutes: 0,
+    avgCompletionMinutes: 0, // Legacy
+    avgWaitingMinutes: 0,
+    avgProcessingMinutes: 0,
+    currentQueueLength: 0,
     processed: 0
   };
+
+  const waitingMinutes = [];
+  const processingMinutes = [];
 
   list.forEach((student) => {
     const reportedTime = parseTimestamp(student.ReportedTime || student.reportedTime);
@@ -301,11 +307,41 @@ function calculateDailyStats(list) {
         }
       }
     }
+    
+    // Global metrics (across all dates)
+    const tokenTime = parseTimestamp(student.TokenGeneratedTime || student.tokenGeneratedTime);
+    const phoneTime = parseTimestamp(student.PhoneStepTime || student.phoneStepTime);
+    const finalTime = parseTimestamp(student.FinalVerificationTime || student.finalVerificationTime);
+    
+    const reported = isStepComplete(student.Reported || student.reported);
+    const finalVerification = isStepComplete(student.FinalVerification || student.finalVerification);
+    
+    if (reported && !finalVerification) {
+       todayStats.currentQueueLength++;
+    }
+
+    if (tokenTime && phoneTime) {
+        const diff = (phoneTime - tokenTime) / 60000;
+        if (diff >= 0) waitingMinutes.push(diff);
+    }
+    
+    if (tokenTime && finalTime) {
+        const diff = (finalTime - tokenTime) / 60000;
+        if (diff >= 0) processingMinutes.push(diff);
+    }
   });
 
   if (completionMinutes.length) {
     const totalMinutes = completionMinutes.reduce((sum, value) => sum + value, 0);
     todayStats.avgCompletionMinutes = totalMinutes / completionMinutes.length;
+  }
+
+  if (waitingMinutes.length) {
+    todayStats.avgWaitingMinutes = waitingMinutes.reduce((a,b)=>a+b,0) / waitingMinutes.length;
+  }
+  
+  if (processingMinutes.length) {
+    todayStats.avgProcessingMinutes = processingMinutes.reduce((a,b)=>a+b,0) / processingMinutes.length;
   }
 
   todayStats.processed = todayStats.completed + todayStats.inProgress;
@@ -354,11 +390,28 @@ function updateDailyAnalytics(stats) {
       meta: todayLabel
     }),
     renderInsightCard({
-      label: "Today's Completed Students",
+      label: "Students Completed Today",
       value: today.completed,
       meta: "Final verified",
       variant: "success",
       barPercent: percent(today.completed)
+    }),
+    renderInsightCard({
+      label: "Current Queue Length",
+      value: today.currentQueueLength,
+      meta: "Arrived, pending final verification",
+      variant: "warning"
+    }),
+    renderInsightCard({
+      label: "Average Waiting Time",
+      value: formatDuration(today.avgWaitingMinutes),
+      meta: "Token Gen → Phone Step"
+    }),
+    renderInsightCard({
+      label: "Average Processing Time",
+      value: formatDuration(today.avgProcessingMinutes),
+      meta: "Token Gen → Final Verification",
+      variant: "progress"
     }),
     renderInsightCard({
       label: "Today's In Progress",
@@ -366,25 +419,6 @@ function updateDailyAnalytics(stats) {
       meta: "Active counselling",
       variant: "progress",
       barPercent: percent(today.inProgress)
-    }),
-    renderInsightCard({
-      label: "Today's Pending",
-      value: today.pending,
-      meta: "Yet to start",
-      variant: "warning",
-      barPercent: percent(today.pending)
-    }),
-    renderInsightCard({
-      label: "Average Completion Time",
-      value: formatDuration(today.avgCompletionMinutes),
-      meta: "Arrival → Final verification"
-    }),
-    renderInsightCard({
-      label: "Total Processed Today",
-      value: today.processed,
-      meta: "Completed + In Progress",
-      variant: "progress",
-      barPercent: percent(today.processed)
     })
   ].join("");
 }
@@ -515,8 +549,8 @@ function updateProcessFlowAnalytics(list, stats) {
     }),
     renderInsightCard({
       label: "Average Processing Time",
-      value: formatDuration(stats.today.avgCompletionMinutes),
-      meta: "Arrival → Final verification",
+      value: formatDuration(stats.today.avgProcessingMinutes),
+      meta: "Token Gen → Final verification",
       variant: "progress"
     })
   ].join("");

@@ -184,6 +184,25 @@ function handleGetStudents() {
 
   // Skip header row (row 1)
   var students = data.slice(1).map(function(row) {
+    if (row[STUDENTS_COLUMNS.rank] == "1001" || row[STUDENTS_COLUMNS.rank] === 1001) {
+      Logger.log("=== RANK 1001 DEBUG ===");
+      Logger.log("RAW ReportedTime: " + row[STUDENTS_COLUMNS.reportedTime] + " (Type: " + typeof row[STUDENTS_COLUMNS.reportedTime] + ")");
+      Logger.log("FORMATTED ReportedTime: " + formatDateForExport(row[STUDENTS_COLUMNS.reportedTime]));
+      
+      Logger.log("RAW PhoneStepTime: " + row[STUDENTS_COLUMNS.phoneStepTime] + " (Type: " + typeof row[STUDENTS_COLUMNS.phoneStepTime] + ")");
+      Logger.log("FORMATTED PhoneStepTime: " + formatDateForExport(row[STUDENTS_COLUMNS.phoneStepTime]));
+      
+      Logger.log("RAW ScanningStepTime: " + row[STUDENTS_COLUMNS.scanningStepTime] + " (Type: " + typeof row[STUDENTS_COLUMNS.scanningStepTime] + ")");
+      Logger.log("FORMATTED ScanningStepTime: " + formatDateForExport(row[STUDENTS_COLUMNS.scanningStepTime]));
+      
+      Logger.log("RAW FinalVerificationTime: " + row[STUDENTS_COLUMNS.finalVerificationTime] + " (Type: " + typeof row[STUDENTS_COLUMNS.finalVerificationTime] + ")");
+      Logger.log("FORMATTED FinalVerificationTime: " + formatDateForExport(row[STUDENTS_COLUMNS.finalVerificationTime]));
+      
+      Logger.log("RAW TokenGeneratedTime: " + row[STUDENTS_COLUMNS.tokenGeneratedTime] + " (Type: " + typeof row[STUDENTS_COLUMNS.tokenGeneratedTime] + ")");
+      Logger.log("FORMATTED TokenGeneratedTime: " + formatDateForExport(row[STUDENTS_COLUMNS.tokenGeneratedTime]));
+      Logger.log("=======================");
+    }
+
     return {
       Rank: row[STUDENTS_COLUMNS.rank],
       Name: row[STUDENTS_COLUMNS.name],
@@ -533,6 +552,13 @@ function handleGenerateToken(request) {
   const nextToken = `${branchPrefix}${String(nextSeq).padStart(3, '0')}`;
   const genTime = new Date();
 
+  Logger.log("===== TOKEN DEBUG =====");
+  Logger.log("SCRIPT TZ: " + Session.getScriptTimeZone());
+  Logger.log("SPREADSHEET TZ: " + SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone());
+  Logger.log("GEN TIME RAW: " + genTime);
+  Logger.log("GEN TIME EXPORT: " + formatDateForExport(genTime));
+  Logger.log("=======================");
+
   // Make sure row array is long enough
   while (updatedRow.length <= STUDENTS_COLUMNS.tokenGeneratedTime) {
     updatedRow.push("");
@@ -598,6 +624,9 @@ function handleWorkflowUpdate(request) {
 
   if (updates && typeof updates === "object") {
     if (updates.Reported === "Yes" || updates.Reported === true) {
+      if (!updatedRow[STUDENTS_COLUMNS.tokenNumber]) {
+        return createResponse({ success: false, error: "Strict Order Error: Token must be generated first" });
+      }
       updatedRow[STUDENTS_COLUMNS.reported] = "Yes";
       updatedRow[STUDENTS_COLUMNS.reportedTime] = new Date();
       actionName = "ARRIVED";
@@ -605,6 +634,10 @@ function handleWorkflowUpdate(request) {
     }
 
     if (updates.PhoneStep === "Yes" || updates.PhoneStep === true) {
+      const isReported = updatedRow[STUDENTS_COLUMNS.reported] === true || updatedRow[STUDENTS_COLUMNS.reported] === "TRUE" || updatedRow[STUDENTS_COLUMNS.reported] === "Yes";
+      if (!isReported) {
+        return createResponse({ success: false, error: "Strict Order Error: Student must arrive before Phone Step" });
+      }
       updatedRow[STUDENTS_COLUMNS.phoneStep] = "Yes";
       updatedRow[STUDENTS_COLUMNS.phoneStepTime] = new Date();
       actionName = "PHONE_STEP";
@@ -620,6 +653,10 @@ function handleWorkflowUpdate(request) {
     }
 
     if (updates.ScanningStep === "Yes" || updates.ScanningStep === true) {
+      const isPhoneStep = updatedRow[STUDENTS_COLUMNS.phoneStep] === true || updatedRow[STUDENTS_COLUMNS.phoneStep] === "TRUE" || updatedRow[STUDENTS_COLUMNS.phoneStep] === "Yes";
+      if (!isPhoneStep) {
+        return createResponse({ success: false, error: "Strict Order Error: Phone Step must be completed before Scanning" });
+      }
       updatedRow[STUDENTS_COLUMNS.scanningStep] = "Yes";
       updatedRow[STUDENTS_COLUMNS.scanningStepTime] = new Date();
       actionName = "SCANNING_STEP";
@@ -627,6 +664,10 @@ function handleWorkflowUpdate(request) {
     }
 
     if (updates.FinalVerification === "Yes" || updates.FinalVerification === true) {
+      const isScanning = updatedRow[STUDENTS_COLUMNS.scanningStep] === true || updatedRow[STUDENTS_COLUMNS.scanningStep] === "TRUE" || updatedRow[STUDENTS_COLUMNS.scanningStep] === "Yes";
+      if (!isScanning) {
+        return createResponse({ success: false, error: "Strict Order Error: Scanning must be completed before Final Verification" });
+      }
       updatedRow[STUDENTS_COLUMNS.finalVerification] = "Yes";
       updatedRow[STUDENTS_COLUMNS.finalVerificationTime] = new Date();
       actionName = "FINAL_VERIFICATION";
@@ -636,6 +677,7 @@ function handleWorkflowUpdate(request) {
     // Backward-compatible payload format
     switch (field) {
       case "reported":
+        if (!updatedRow[STUDENTS_COLUMNS.tokenNumber]) return createResponse({ success: false, error: "Strict Order Error: Token must be generated first" });
         updatedRow[STUDENTS_COLUMNS.reported] = true;
         updatedRow[STUDENTS_COLUMNS.reportedTime] = new Date();
         actionName = "ARRIVED";
@@ -643,6 +685,9 @@ function handleWorkflowUpdate(request) {
         break;
 
       case "phoneStep":
+        if (!(updatedRow[STUDENTS_COLUMNS.reported] === true || updatedRow[STUDENTS_COLUMNS.reported] === "TRUE" || updatedRow[STUDENTS_COLUMNS.reported] === "Yes")) {
+          return createResponse({ success: false, error: "Strict Order Error: Student must arrive before Phone Step" });
+        }
         updatedRow[STUDENTS_COLUMNS.phoneStep] = true;
         updatedRow[STUDENTS_COLUMNS.phoneStepTime] = new Date();
         updatedRow[STUDENTS_COLUMNS.studentPhone] = studentPhone;
@@ -652,6 +697,9 @@ function handleWorkflowUpdate(request) {
         break;
 
       case "scanningStep":
+        if (!(updatedRow[STUDENTS_COLUMNS.phoneStep] === true || updatedRow[STUDENTS_COLUMNS.phoneStep] === "TRUE" || updatedRow[STUDENTS_COLUMNS.phoneStep] === "Yes")) {
+          return createResponse({ success: false, error: "Strict Order Error: Phone Step must be completed before Scanning" });
+        }
         updatedRow[STUDENTS_COLUMNS.scanningStep] = true;
         updatedRow[STUDENTS_COLUMNS.scanningStepTime] = new Date();
         actionName = "SCANNING_STEP";
@@ -659,6 +707,9 @@ function handleWorkflowUpdate(request) {
         break;
 
       case "finalVerification":
+        if (!(updatedRow[STUDENTS_COLUMNS.scanningStep] === true || updatedRow[STUDENTS_COLUMNS.scanningStep] === "TRUE" || updatedRow[STUDENTS_COLUMNS.scanningStep] === "Yes")) {
+          return createResponse({ success: false, error: "Strict Order Error: Scanning must be completed before Final Verification" });
+        }
         updatedRow[STUDENTS_COLUMNS.finalVerification] = true;
         updatedRow[STUDENTS_COLUMNS.finalVerificationTime] = new Date();
         actionName = "FINAL_VERIFICATION";
@@ -725,7 +776,8 @@ function formatDateForExport(dateValue) {
     const date = new Date(dateValue);
     if (isNaN(date.getTime())) return "";
 
-    return Utilities.formatDate(date, "Asia/Kolkata", "yyyy-MM-dd'T'HH:mm:ssXXX");
+    const sheetTimeZone = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
+    return Utilities.formatDate(date, sheetTimeZone, "yyyy-MM-dd'T'HH:mm:ss");
   } catch (e) {
     return "";
   }

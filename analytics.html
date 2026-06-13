@@ -100,7 +100,14 @@
 
     <section class="analytics-section" id="analytics-section">
       <h2 class="section-title">Branch Analytics</h2>
-      <div class="analytics-grid" id="branch-analytics"></div>
+      <div style="display: flex; gap: 24px; flex-wrap: wrap;">
+        <div style="flex: 1; min-width: 300px; max-width: 400px; background: var(--card-bg); padding: 16px; border-radius: 8px; border: 1px solid var(--card-border);">
+          <canvas id="branchChart" width="400" height="400"></canvas>
+        </div>
+        <div style="flex: 2; min-width: 300px;">
+          <div class="analytics-grid" id="branch-analytics"></div>
+        </div>
+      </div>
     </section>
 
     <section class="daily-analytics-section" id="daily-analytics-section">
@@ -109,8 +116,22 @@
     </section>
 
     <section class="process-analytics-section" id="process-analytics-section">
-      <h2 class="section-title">Workflow Insights</h2>
-      <div class="process-analytics-grid" id="process-analytics"></div>
+      <h2 class="section-title">Workflow Insights & Status</h2>
+      <div style="display: flex; gap: 24px; flex-wrap: wrap; margin-bottom: 24px;">
+        <div style="flex: 1; min-width: 300px; max-width: 400px; background: var(--card-bg); padding: 16px; border-radius: 8px; border: 1px solid var(--card-border);">
+          <canvas id="statusChart" width="400" height="400"></canvas>
+        </div>
+        <div style="flex: 2; min-width: 300px;">
+          <div class="process-analytics-grid" id="process-analytics"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="trend-analytics-section" id="trend-analytics-section">
+      <h2 class="section-title">Daily Processing Trend</h2>
+      <div style="background: var(--card-bg); padding: 16px; border-radius: 8px; border: 1px solid var(--card-border); margin-bottom: 24px;">
+        <canvas id="trendChart" width="800" height="300"></canvas>
+      </div>
     </section>
 
     <section class="date-analytics-section" id="date-analytics-section">
@@ -134,10 +155,12 @@
         <div class="config-grid">
           <div class="config-item">
             <h3 class="config-item__title">Full Student Export</h3>
-            <p class="config-item__description">Export all student workflow data as CSV.</p>
-            <button class="btn btn--primary" id="export-students-btn" style="width: 100%;">
-              Export Students
-            </button>
+            <p class="config-item__description">Export all student workflow data.</p>
+            <div style="display: flex; gap: 8px;">
+              <button class="btn btn--primary" id="export-students-csv-btn" style="flex: 1;">CSV</button>
+              <button class="btn btn--secondary" id="export-students-excel-btn" style="flex: 1;">Excel</button>
+              <button class="btn btn--secondary" id="export-students-pdf-btn" style="flex: 1;">PDF</button>
+            </div>
           </div>
           <div class="config-item">
             <h3 class="config-item__title">Audit Logs Export</h3>
@@ -196,6 +219,10 @@
   </script>
   <script src="api.js"></script>
   <script src="theme.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
   <script src="analytics.js"></script>
 </body>
 </html>

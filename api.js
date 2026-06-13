@@ -108,7 +108,7 @@ async function apiRequest(action, params = {}, options = {}) {
 
     if (method === "GET") {
       // Build query string for GET requests
-      const query = new URLSearchParams({ action, ...flattenParams(params) });
+      const query = new URLSearchParams({ action, t: Date.now(), ...flattenParams(params) });
       const url = `${APPS_SCRIPT_URL}?${query.toString()}`;
 
       response = await fetch(url, {

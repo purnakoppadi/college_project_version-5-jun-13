@@ -7,6 +7,7 @@ let currentFilter = "all";
 let searchQuery = "";
 let selectedBranch = "all";
 let isLoading = false;
+let selectedStudentRank = null;
 
 const BRANCHES = ["all", "CSE", "AIML", "CIC"];
 const IST_TIMEZONE = "Asia/Kolkata";
@@ -80,15 +81,45 @@ function formatPhone(phone) {
 function parseTimestamp(value) {
   if (!value) return null;
   if (value instanceof Date) return value;
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (!trimmed) return null;
-    const parsed = new Date(trimmed);
+  
+  const raw = String(value).trim();
+  if (!raw) return null;
+
+  // API values are IST local timestamps without a timezone offset.
+  // Example: 2026-06-12T19:12:40
+  const istLocalMatch = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})T(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (istLocalMatch) {
+    const year = parseInt(istLocalMatch[1], 10);
+    const month = parseInt(istLocalMatch[2], 10) - 1;
+    const day = parseInt(istLocalMatch[3], 10);
+    const hour = parseInt(istLocalMatch[4], 10);
+    const minute = parseInt(istLocalMatch[5], 10);
+    const second = parseInt(istLocalMatch[6] || "0", 10);
+    const parsed = new Date(year, month, day, hour, minute, second);
     if (!isNaN(parsed.getTime())) return parsed;
   }
-  const date = new Date(value);
-  if (!isNaN(date.getTime())) return date;
-  const raw = String(value).trim();
+
+  // Dedicated parser for DD/MM/YYYY HH:mm:ss
+  // Example: 12/06/2026 18:04:27
+  const dmyMatch = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})$/);
+  if (dmyMatch) {
+    const day = parseInt(dmyMatch[1], 10);
+    const month = parseInt(dmyMatch[2], 10) - 1;
+    const year = parseInt(dmyMatch[3], 10);
+    const hour = parseInt(dmyMatch[4], 10);
+    const minute = parseInt(dmyMatch[5], 10);
+    const second = parseInt(dmyMatch[6], 10);
+    const parsed = new Date(year, month, day, hour, minute, second);
+    if (!isNaN(parsed.getTime())) return parsed;
+  }
+
+  // Only let Date parse strings that explicitly carry timezone information.
+  const timezoneAwareMatch = raw.match(/(?:Z|[+-]\d{2}:?\d{2})$/);
+  if (timezoneAwareMatch) {
+    const date = new Date(raw);
+    if (!isNaN(date.getTime())) return date;
+  }
+  
   const match = raw.match(/(\d{1,2}):(\d{2})\s*(am|pm)/i);
   if (!match) return null;
   const now = new Date();
@@ -105,26 +136,41 @@ function formatDateTime(value) {
   if (typeof value === "string") {
     const trimmed = value.trim();
     if (trimmed) {
+      // Legacy format handling
       const formattedPattern = /^\d{1,2}\s+[A-Za-z]{3},\s*\d{1,2}:\d{2}\s*(am|pm)$/i;
       if (formattedPattern.test(trimmed)) {
-        return trimmed.replace(/\bAM\b|\bPM\b/g, (match) => match.toLowerCase());
+        console.log("API Value:", trimmed);
+        const out = trimmed.toUpperCase();
+        console.log("Timeline Value:", out);
+        return out;
       }
     }
   }
-  const date = parseTimestamp(value);
-  if (!date) return "—";
-  const datePart = date.toLocaleDateString("en-IN", {
+  
+  const parsedDate = parseTimestamp(value);
+  
+  console.log("Raw Timeline Value:", value);
+  console.log("Parsed Timeline Date:", parsedDate);
+
+  if (!parsedDate) return "—";
+
+  const datePart = parsedDate.toLocaleDateString("en-GB", {
     day: "2-digit",
     month: "short",
-    timeZone: IST_TIMEZONE
+    year: "numeric"
   });
-  const timePart = date.toLocaleTimeString("en-IN", {
+  
+  const timePart = parsedDate.toLocaleTimeString("en-US", {
     hour: "2-digit",
     minute: "2-digit",
-    hour12: true,
-    timeZone: IST_TIMEZONE
-  }).toLowerCase();
-  return `${datePart}, ${timePart}`;
+    second: "2-digit",
+    hour12: true
+  });
+
+  const formattedValue = `${datePart}, ${timePart}`;
+  console.log("Rendered Timeline Value:", formattedValue);
+  
+  return formattedValue;
 }
 
 function updateDateTime() {
@@ -341,17 +387,27 @@ function updateStatsStrip() {
   `;
 }
 
-function handleProcessingSearch() {
+function handleProcessingSearch(forceQuery = null) {
   const input = document.getElementById("processing-search-input");
   const container = document.getElementById("processing-panel-container");
-  if (!input || !container) return;
+  
+  if (!input || !container) {
+    console.error("Search failed: DOM elements missing. input:", !!input, "container:", !!container);
+    return;
+  }
   
   updateStatsStrip();
 
-  const query = normalizeString(input.value);
+  const query = forceQuery ? normalizeString(forceQuery) : normalizeString(input.value);
+  
+  console.log("Search button clicked");
+  console.log("Search query:", query);
+  console.log("Students loaded:", students.length);
+  
   if (!query) {
     container.style.display = "none";
     container.innerHTML = "";
+    selectedStudentRank = null;
     return;
   }
 
@@ -361,6 +417,8 @@ function handleProcessingSearch() {
     const token = normalizeString(student.TokenNumber);
     return [name, rank, token].some(val => val && val.includes(query));
   });
+  
+  console.log("Matches:", matches);
 
   const exactMatches = matches.filter(student => {
     const name = normalizeString(student.Name || student.name);
@@ -381,6 +439,7 @@ function handleProcessingSearch() {
   }
 }
 
+
 // Ensure processing input handles Enter key
 document.addEventListener("DOMContentLoaded", () => {
   const processingInput = document.getElementById("processing-search-input");
@@ -399,21 +458,25 @@ function renderProcessingCard(student) {
   const token = student.TokenNumber || "";
   const hasToken = !!token;
   
+  selectedStudentRank = rank;
+  
   const workflow = getWorkflowState(student);
   
   const reported = isStepComplete(student.Reported || student.reported);
-  const reportedTime = student.ReportedTime || student.reportedTime || "Pending";
+  const reportedTime = student.ReportedTime || student.reportedTime;
   
   const phoneStep = isStepComplete(student.PhoneStep || student.phoneStep);
-  const phoneStepTime = student.PhoneStepTime || student.phoneStepTime || "Pending";
+  const phoneStepTime = student.PhoneStepTime || student.phoneStepTime;
   
   const scanningStep = isStepComplete(student.ScanningStep || student.scanningStep);
-  const scanningStepTime = student.ScanningStepTime || student.scanningStepTime || "Pending";
+  const scanningStepTime = student.ScanningStepTime || student.scanningStepTime;
   
   const finalVerification = isStepComplete(student.FinalVerification || student.finalVerification);
-  const finalVerificationTime = student.FinalVerificationTime || student.finalVerificationTime || "Pending";
+  const finalVerificationTime = student.FinalVerificationTime || student.finalVerificationTime;
   
-  const tokenGeneratedTime = student.TokenGeneratedTime || student.tokenGeneratedTime || "Pending";
+  const tokenGeneratedTime = student.TokenGeneratedTime || student.tokenGeneratedTime;
+
+
 
   const session = getSession();
   const isVolunteer = session && session.role === "volunteer";
@@ -473,7 +536,7 @@ function renderProcessingCard(student) {
               </div>
             </div>
           </div>
-          ${hasToken ? `<div class="premium-token-badge">🎟 TOKEN: ${token}</div>` : ""}
+          ${hasToken ? `<div style="text-align: right;"><div class="premium-token-badge">🎟 TOKEN: ${token}</div></div>` : ""}
         </div>
         
         <div class="processing-card__body">
@@ -513,7 +576,7 @@ function renderProcessingCard(student) {
                 <div class="timeline-icon ${hasToken ? 'done' : ''}">${hasToken ? '✓' : '○'}</div>
                 <div class="timeline-content">
                   <div class="timeline-title ${hasToken ? '' : 'pending'}">${hasToken ? '🟢 Token Generated' : '⚪ Token Pending'}</div>
-                  <div class="timeline-time">${hasToken ? tokenGeneratedTime : ''}</div>
+                  <div class="timeline-time">${hasToken ? formatDateTime(tokenGeneratedTime) : 'Pending'}</div>
                 </div>
               </div>
               <div class="vertical-timeline-item">
@@ -521,7 +584,7 @@ function renderProcessingCard(student) {
                 <div class="timeline-icon ${reported ? 'done' : ''}">${reported ? '✓' : '○'}</div>
                 <div class="timeline-content">
                   <div class="timeline-title ${reported ? '' : 'pending'}">${reported ? '🟢 Arrived' : '⚪ Arrival Pending'}</div>
-                  <div class="timeline-time">${reported ? reportedTime : ''}</div>
+                  <div class="timeline-time">${reported ? formatDateTime(reportedTime) : 'Pending'}</div>
                 </div>
               </div>
               <div class="vertical-timeline-item">
@@ -529,7 +592,7 @@ function renderProcessingCard(student) {
                 <div class="timeline-icon ${phoneStep ? 'done' : ''}">${phoneStep ? '✓' : '○'}</div>
                 <div class="timeline-content">
                   <div class="timeline-title ${phoneStep ? '' : 'pending'}">${phoneStep ? '🟢 Phone Completed' : '⚪ Phone Step Pending'}</div>
-                  <div class="timeline-time">${phoneStep ? phoneStepTime : ''}</div>
+                  <div class="timeline-time">${phoneStep ? formatDateTime(phoneStepTime) : 'Pending'}</div>
                 </div>
               </div>
               <div class="vertical-timeline-item">
@@ -537,7 +600,7 @@ function renderProcessingCard(student) {
                 <div class="timeline-icon ${scanningStep ? 'done' : ''}">${scanningStep ? '✓' : '○'}</div>
                 <div class="timeline-content">
                   <div class="timeline-title ${scanningStep ? '' : 'pending'}">${scanningStep ? '🟢 Scan Completed' : '⚪ Scan Pending'}</div>
-                  <div class="timeline-time">${scanningStep ? scanningStepTime : ''}</div>
+                  <div class="timeline-time">${scanningStep ? formatDateTime(scanningStepTime) : 'Pending'}</div>
                 </div>
               </div>
               <div class="vertical-timeline-item">
@@ -545,7 +608,7 @@ function renderProcessingCard(student) {
                 <div class="timeline-icon ${finalVerification ? 'done' : ''}">${finalVerification ? '✓' : '○'}</div>
                 <div class="timeline-content">
                   <div class="timeline-title ${finalVerification ? '' : 'pending'}">${finalVerification ? '🟢 Final Verification' : '⚪ Verification Pending'}</div>
-                  <div class="timeline-time">${finalVerification ? finalVerificationTime : ''}</div>
+                  <div class="timeline-time">${finalVerification ? formatDateTime(finalVerificationTime) : 'Pending'}</div>
                 </div>
               </div>
             </div>
@@ -602,18 +665,20 @@ async function generateTokenHandler(rank, branch) {
     const student = students.find(s => (s.Rank || s.rank) == rank);
     if (!student) return;
 
-    if (student.TokenNumber) return;
+    if (student.TokenNumber) {
+      showToast("Token already generated.", "error");
+      return;
+    }
+
+    if (!confirm(`Generate Token for Rank ${rank}? This action cannot be undone.`)) {
+      return;
+    }
 
     setActionButtonLoading(rank, "generate", true);
     const result = await generateToken(rank, branch);
     if (result.success) {
-      student.TokenNumber = result.token;
-      student.TokenGeneratedTime = result.tokenGeneratedTime;
       showToast(`✓ Token ${result.token} generated successfully`);
-      updateDashboard();
-      setTimeout(() => {
-        loadStudents({ silent: true });
-      }, 1500);
+      await loadStudents({ silent: true });
     } else {
       setActionButtonLoading(rank, "generate", false);
       showToast(result.error || "Failed to generate token.", "error");
@@ -633,16 +698,17 @@ async function markArrived(rank) {
     const reported = isStepComplete(student.Reported || student.reported);
     if (reported) return;
 
+    const hasToken = !!student.TokenNumber;
+    if (!hasToken) {
+      showToast("Strict Order Error: Must generate Token before Arrival", "error");
+      return;
+    }
+
     setActionButtonLoading(rank, "report", true);
     const result = await updateWorkflowStep(rank, "reported", true);
     if (result.success) {
-      student.Reported = true;
-      student.Status = getStatus(student);
       showToast(`✓ ${student.Name || student.name} marked as arrived`);
-      updateDashboard();
-      setTimeout(() => {
-        loadStudents({ silent: true });
-      }, 1500);
+      await loadStudents({ silent: true });
     } else {
       setActionButtonLoading(rank, "report", false);
       showToast(result.error || "Failed to update student.", "error");
@@ -662,6 +728,12 @@ async function completePhoneStep(rank, studentPhone, parentPhone) {
     const phoneStep = isStepComplete(student.PhoneStep || student.phoneStep);
     if (phoneStep) return;
 
+    const reported = isStepComplete(student.Reported || student.reported);
+    if (!reported) {
+      showToast("Strict Order Error: Student must arrive before Phone Step", "error");
+      return;
+    }
+
     if (!studentPhone || !parentPhone) {
       openPhoneModal(rank);
       return;
@@ -670,16 +742,9 @@ async function completePhoneStep(rank, studentPhone, parentPhone) {
     setActionButtonLoading(rank, "phone", true);
     const result = await updateWorkflowStep(rank, "phoneStep", true, studentPhone, parentPhone);
     if (result.success) {
-      student.PhoneStep = true;
-      student.StudentPhone = studentPhone;
-      student.ParentPhone = parentPhone;
-      student.Status = getStatus(student);
       closePhoneModal();
       showToast(`✓ Phone numbers saved for ${student.Name || student.name}`);
-      updateDashboard();
-      setTimeout(() => {
-        loadStudents({ silent: true });
-      }, 1500);
+      await loadStudents({ silent: true });
     } else {
       setActionButtonLoading(rank, "phone", false);
       showToast(result.error || "Failed to update student.", "error");
@@ -699,16 +764,17 @@ async function completeScan(rank) {
     const scanningStep = isStepComplete(student.ScanningStep || student.scanningStep);
     if (scanningStep) return;
 
+    const phoneStep = isStepComplete(student.PhoneStep || student.phoneStep);
+    if (!phoneStep) {
+      showToast("Strict Order Error: Phone Step must be completed before Scanning", "error");
+      return;
+    }
+
     setActionButtonLoading(rank, "scan", true);
     const result = await updateWorkflowStep(rank, "scanningStep", true);
     if (result.success) {
-      student.ScanningStep = true;
-      student.Status = getStatus(student);
       showToast(`✓ Scanning completed for ${student.Name || student.name}`);
-      updateDashboard();
-      setTimeout(() => {
-        loadStudents({ silent: true });
-      }, 1500);
+      await loadStudents({ silent: true });
     } else {
       setActionButtonLoading(rank, "scan", false);
       showToast(result.error || "Failed to update student.", "error");
@@ -728,16 +794,17 @@ async function completeFinal(rank) {
     const finalVerification = isStepComplete(student.FinalVerification || student.finalVerification);
     if (finalVerification) return;
 
+    const scanningStep = isStepComplete(student.ScanningStep || student.scanningStep);
+    if (!scanningStep) {
+      showToast("Strict Order Error: Scanning must be completed before Final Verification", "error");
+      return;
+    }
+
     setActionButtonLoading(rank, "verify", true);
     const result = await updateWorkflowStep(rank, "finalVerification", true);
     if (result.success) {
-      student.FinalVerification = true;
-      student.Status = getStatus(student);
       showToast(`✓ Final verification completed for ${student.Name || student.name}`);
-      updateDashboard();
-      setTimeout(() => {
-        loadStudents({ silent: true });
-      }, 1500);
+      await loadStudents({ silent: true });
     } else {
       setActionButtonLoading(rank, "verify", false);
       showToast(result.error || "Failed to update student.", "error");
@@ -783,6 +850,16 @@ async function savePhoneStep() {
 
   if (!studentPhone || !parentPhone) {
     showToast("Please enter both phone numbers", "error");
+    return;
+  }
+
+  const phoneRegex = /^[6-9]\d{9}$/;
+  if (!phoneRegex.test(studentPhone)) {
+    showToast("Invalid Student Phone. Must be 10 digits starting with 6-9", "error");
+    return;
+  }
+  if (!phoneRegex.test(parentPhone)) {
+    showToast("Invalid Parent Phone. Must be 10 digits starting with 6-9", "error");
     return;
   }
 
@@ -912,7 +989,10 @@ async function loadStudents(options = {}) {
     showToast("Loading students...", "success");
   }
 
-  students = await fetchStudents();
+  const data = await fetchStudents();
+  if (data) {
+    students = data;
+  }
 
   if (students.length === 0) {
     if (!silent) {
@@ -923,6 +1003,10 @@ async function loadStudents(options = {}) {
   }
 
   updateDashboard();
+  if (selectedStudentRank) {
+    handleProcessingSearch(selectedStudentRank.toString());
+  }
+
   isLoading = false;
   document.body.classList.remove("is-loading");
 }
@@ -968,4 +1052,105 @@ document.addEventListener("DOMContentLoaded", () => {
       if (e.target === modal) closePhoneModal();
     });
   }
+
+  setupAutocomplete();
 });
+
+// ============================================
+// AUTOCOMPLETE
+// ============================================
+
+function setupAutocomplete() {
+  const input = document.getElementById("processing-search-input");
+  const dropdown = document.getElementById("autocomplete-dropdown");
+  if (!input || !dropdown) return;
+
+  let debounceTimer;
+  let activeIndex = -1;
+  let matches = [];
+
+  function renderDropdown() {
+    if (matches.length === 0) {
+      dropdown.style.display = "none";
+      return;
+    }
+    dropdown.innerHTML = matches.map((student, index) => {
+      const cls = index === activeIndex ? "autocomplete-item active" : "autocomplete-item";
+      return `
+        <div class="${cls}" data-rank="${student.Rank || student.rank}">
+          <div class="autocomplete-item__title">${student.Name || student.name}</div>
+          <div class="autocomplete-item__subtitle">Rank: ${student.Rank || student.rank} | Token: ${student.TokenNumber || '—'}</div>
+        </div>
+      `;
+    }).join("");
+    dropdown.style.display = "block";
+
+    // Click handler
+    dropdown.querySelectorAll(".autocomplete-item").forEach((item, index) => {
+      item.addEventListener("click", () => {
+        input.value = item.dataset.rank;
+        dropdown.style.display = "none";
+        handleProcessingSearch(item.dataset.rank);
+      });
+      item.addEventListener("mouseenter", () => {
+        activeIndex = index;
+        renderDropdown();
+      });
+    });
+  }
+
+  input.addEventListener("input", (e) => {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      const query = normalizeString(e.target.value);
+      activeIndex = -1;
+      if (!query) {
+        matches = [];
+        renderDropdown();
+        return;
+      }
+      matches = students.filter(student => {
+        const name = normalizeString(student.Name || student.name);
+        const rank = normalizeString(student.Rank || student.rank);
+        const token = normalizeString(student.TokenNumber);
+        const phone = normalizeString(student.StudentPhone || student.studentPhone);
+        return [name, rank, token, phone].some(val => val && val.includes(query));
+      }).slice(0, 10); // Limit to 10 suggestions
+      renderDropdown();
+    }, 150);
+  });
+
+  input.addEventListener("keydown", (e) => {
+    if (!dropdown.style.display || dropdown.style.display === "none") return;
+    
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (activeIndex < matches.length - 1) activeIndex++;
+      renderDropdown();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (activeIndex > 0) activeIndex--;
+      renderDropdown();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (activeIndex >= 0 && activeIndex < matches.length) {
+        input.value = matches[activeIndex].Rank || matches[activeIndex].rank;
+        dropdown.style.display = "none";
+        handleProcessingSearch(input.value);
+      } else {
+        dropdown.style.display = "none";
+        handleProcessingSearch();
+      }
+    } else if (e.key === "Escape") {
+      dropdown.style.display = "none";
+    }
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!input.contains(e.target) && !dropdown.contains(e.target)) {
+      dropdown.style.display = "none";
+    }
+  });
+}
+
+

@@ -57,16 +57,31 @@ function normalizeBranch(value) {
 function parseTimestamp(value) {
   if (!value) return null;
   if (value instanceof Date) return value;
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (trimmed) {
-      const parsed = new Date(trimmed);
-      if (!isNaN(parsed.getTime())) return parsed;
-    }
-  }
-  const date = new Date(value);
-  if (!isNaN(date.getTime())) return date;
+  
   const raw = String(value).trim();
+  if (!raw) return null;
+
+  // Dedicated parser for DD/MM/YYYY HH:mm:ss
+  // Example: 12/06/2026 18:04:27
+  const dmyMatch = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})$/);
+  if (dmyMatch) {
+    const day = String(dmyMatch[1]).padStart(2, '0');
+    const month = String(dmyMatch[2]).padStart(2, '0');
+    const year = dmyMatch[3];
+    const hour = String(dmyMatch[4]).padStart(2, '0');
+    const minute = String(dmyMatch[5]).padStart(2, '0');
+    const second = String(dmyMatch[6]).padStart(2, '0');
+    
+    // Create strict ISO string with Asia/Kolkata offset (+05:30)
+    const isoString = `${year}-${month}-${day}T${hour}:${minute}:${second}+05:30`;
+    const parsed = new Date(isoString);
+    if (!isNaN(parsed.getTime())) return parsed;
+  }
+
+  // Fallback for standard formats
+  const date = new Date(raw);
+  if (!isNaN(date.getTime())) return date;
+  
   const match = raw.match(/(\d{1,2}):(\d{2})\s*(am|pm)/i);
   if (!match) return null;
   const now = new Date();
@@ -599,6 +614,95 @@ function updateAnalytics(list) {
   updateDateAnalytics(dailyStats);
   updateBranchDailyAnalytics(dailyStats);
   updateProcessFlowAnalytics(list, dailyStats);
+  
+  renderCharts(list, dailyStats);
+}
+
+// ============================================
+// CHARTS (Chart.js)
+// ============================================
+
+let branchChartInstance = null;
+let statusChartInstance = null;
+let trendChartInstance = null;
+
+function renderCharts(list, dailyStats) {
+  if (typeof Chart === 'undefined') return;
+  
+  Chart.defaults.color = getComputedStyle(document.body).getPropertyValue('--text-secondary').trim();
+  Chart.defaults.font.family = "'Inter', sans-serif";
+
+  // Branch Chart
+  const branchCounts = {};
+  list.forEach(s => {
+    const b = normalizeBranch(s.Branch || s.branch);
+    if (!branchCounts[b]) branchCounts[b] = 0;
+    branchCounts[b]++;
+  });
+  
+  const bCtx = document.getElementById('branchChart');
+  if (bCtx) {
+    if (branchChartInstance) branchChartInstance.destroy();
+    branchChartInstance = new Chart(bCtx, {
+      type: 'doughnut',
+      data: {
+        labels: Object.keys(branchCounts),
+        datasets: [{
+          data: Object.values(branchCounts),
+          backgroundColor: ['#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b', '#10b981'],
+          borderWidth: 0
+        }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
+    });
+  }
+
+  // Status Chart
+  const sCtx = document.getElementById('statusChart');
+  if (sCtx) {
+    let pending = 0, inProgress = 0, completed = 0;
+    list.forEach(s => {
+      const st = getStatus(s);
+      if (st === 'Completed') completed++;
+      else if (st === 'In Progress') inProgress++;
+      else pending++;
+    });
+    
+    if (statusChartInstance) statusChartInstance.destroy();
+    statusChartInstance = new Chart(sCtx, {
+      type: 'pie',
+      data: {
+        labels: ['Pending', 'In Progress', 'Completed'],
+        datasets: [{
+          data: [pending, inProgress, completed],
+          backgroundColor: ['#f59e0b', '#3b82f6', '#10b981'],
+          borderWidth: 0
+        }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
+    });
+  }
+
+  // Trend Chart
+  const tCtx = document.getElementById('trendChart');
+  if (tCtx) {
+    const dates = Object.keys(dailyStats.byDate).sort();
+    const arrivals = dates.map(d => dailyStats.byDate[d].arrivals);
+    const completeds = dates.map(d => dailyStats.byDate[d].completed);
+    
+    if (trendChartInstance) trendChartInstance.destroy();
+    trendChartInstance = new Chart(tCtx, {
+      type: 'line',
+      data: {
+        labels: dates,
+        datasets: [
+          { label: 'Arrivals', data: arrivals, borderColor: '#3b82f6', backgroundColor: '#3b82f6', tension: 0.3 },
+          { label: 'Completed', data: completeds, borderColor: '#10b981', backgroundColor: '#10b981', tension: 0.3 }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false }
+    });
+  }
 }
 
 // ============================================
@@ -745,10 +849,14 @@ async function loadAuditLogs() {
 // ============================================
 
 function setupExports() {
-  const expStudents = document.getElementById("export-students-btn");
-  if (expStudents) {
-    expStudents.addEventListener("click", exportStudents);
-  }
+  const expStudentsCsv = document.getElementById("export-students-csv-btn");
+  if (expStudentsCsv) expStudentsCsv.addEventListener("click", () => exportStudents("csv"));
+
+  const expStudentsExcel = document.getElementById("export-students-excel-btn");
+  if (expStudentsExcel) expStudentsExcel.addEventListener("click", () => exportStudents("excel"));
+
+  const expStudentsPdf = document.getElementById("export-students-pdf-btn");
+  if (expStudentsPdf) expStudentsPdf.addEventListener("click", () => exportStudents("pdf"));
 
   const expLogs = document.getElementById("export-logs-btn");
   if (expLogs) {
@@ -756,17 +864,18 @@ function setupExports() {
   }
 }
 
-async function exportStudents() {
+async function exportStudents(format = "csv") {
   try {
-    const btn = document.getElementById("export-students-btn");
-    btn.textContent = "Exporting...";
-    btn.disabled = true;
+    const btn = document.getElementById(`export-students-${format}-btn`);
+    if (btn) {
+      btn.textContent = "Exporting...";
+      btn.disabled = true;
+    }
 
     const result = await fetchStudents();
     if (!Array.isArray(result) || result.length === 0) {
       alert("No student data to export.");
-      btn.textContent = "Export Students";
-      btn.disabled = false;
+      if (btn) { btn.textContent = format.toUpperCase(); btn.disabled = false; }
       return;
     }
 
@@ -777,20 +886,46 @@ async function exportStudents() {
     ];
 
     const rows = result.map(student => headers.map(header => student[header] || ""));
-    const csvContent = [headers, ...rows].map(row =>
-      row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(",")
-    ).join("\n");
 
-    triggerDownload(csvContent, "student_workflow_export.csv");
-    
-    btn.textContent = "Export Students";
-    btn.disabled = false;
-  } catch (e) {
-    console.error(e);
-    alert("Export failed.");
+    if (format === "csv") {
+      const csvContent = [headers, ...rows].map(row =>
+        row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(",")
+      ).join("\\n");
+      triggerDownload(csvContent, "student_workflow_export.csv", "text/csv;charset=utf-8;");
+    } else if (format === "excel" && typeof XLSX !== 'undefined') {
+      const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Students");
+      XLSX.writeFile(wb, "student_workflow_export.xlsx");
+    } else if (format === "pdf" && window.jspdf) {
+      const doc = new window.jspdf.jsPDF('landscape');
+      doc.text("Student Workflow Export", 14, 15);
+      doc.autoTable({
+        head: [headers],
+        body: rows,
+        startY: 20,
+        styles: { fontSize: 8 },
+        headStyles: { fillColor: [59, 130, 246] }
+      });
+      doc.save("student_workflow_export.pdf");
+    }
+
+    if (btn) { btn.textContent = format.toUpperCase(); btn.disabled = false; }
+  } catch (err) {
+    console.error("Export error:", err);
+    alert("Error exporting data.");
   }
 }
 
+function triggerDownload(content, fileName, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+    
 async function exportLogs() {
   try {
     const btn = document.getElementById("export-logs-btn");
@@ -810,9 +945,9 @@ async function exportLogs() {
     const rows = result.map(log => headers.map(header => log[header] || ""));
     const csvContent = [headers, ...rows].map(row =>
       row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(",")
-    ).join("\n");
+    ).join("\\n");
 
-    triggerDownload(csvContent, "audit_logs_export.csv");
+    triggerDownload(csvContent, "audit_logs_export.csv", "text/csv;charset=utf-8;");
     
     btn.textContent = "Export Audit Logs";
     btn.disabled = false;
@@ -820,13 +955,4 @@ async function exportLogs() {
     console.error(e);
     alert("Export failed.");
   }
-}
-
-function triggerDownload(csvContent, filename) {
-  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(link.href);
 }

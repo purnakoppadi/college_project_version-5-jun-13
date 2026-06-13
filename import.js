@@ -94,8 +94,8 @@ async function handleFileSelection(file) {
   clearImportResult();
 
   // Validate file type
-  if (!file.name.endsWith(".csv")) {
-    showToast("Please upload a CSV file (.csv)", "error");
+  if (!file.name.endsWith(".csv") && !file.name.endsWith(".pdf")) {
+    showToast("Please upload a CSV or PDF file", "error");
     return;
   }
 
@@ -107,12 +107,17 @@ async function handleFileSelection(file) {
   }
 
   try {
-    const text = await file.text();
-    await processCsvData(text);
-    showToast("CSV parsed successfully.", "success");
+    if (file.name.endsWith(".pdf")) {
+      await processPdfData(file);
+      showToast("PDF parsed successfully.", "success");
+    } else {
+      const text = await file.text();
+      await processCsvData(text);
+      showToast("CSV parsed successfully.", "success");
+    }
   } catch (error) {
     console.error("File read error:", error);
-    showToast("Error reading CSV file. Please try again.", "error");
+    showToast("Error reading file. Please try again.", "error");
   }
 }
 
@@ -188,6 +193,60 @@ async function processCsvData(text) {
     return;
   }
 
+  await validateAndPopulateRows(mappedRows);
+}
+
+async function processPdfData(file) {
+  parsedRows = []; validRows = []; duplicateRows = []; invalidRows = [];
+  
+  if (typeof pdfjsLib === 'undefined') {
+    showToast("PDF library not loaded.", "error");
+    return;
+  }
+  
+  try {
+    const arrayBuffer = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    let fullText = "";
+    
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i);
+      const content = await page.getTextContent();
+      const strings = content.items.map(item => item.str);
+      fullText += strings.join(" ") + "\n";
+    }
+    
+    const mappedRows = [];
+    // Regex to match Rank (digits), Name (letters), Branch
+    const regex = /\b(\d+)\s+([A-Za-z\s]+?)\s+(CSE|AIML|CIC|IT|ECE|EEE|CIVIL|MECH)\b/gi;
+    
+    let match;
+    while ((match = regex.exec(fullText)) !== null) {
+      mappedRows.push({
+        Rank: match[1].trim(),
+        Name: match[2].trim(),
+        Branch: normalizeBranch(match[3].trim())
+      });
+    }
+    
+    if (mappedRows.length === 0) {
+      showToast("No valid student records found in PDF.", "error");
+      updateSummary();
+      renderPreview();
+      return;
+    }
+    
+    await validateAndPopulateRows(mappedRows);
+    
+  } catch (err) {
+    console.error("PDF processing error:", err);
+    showToast("Failed to parse PDF.", "error");
+    updateSummary();
+    renderPreview();
+  }
+}
+
+async function validateAndPopulateRows(mappedRows) {
   try {
     const existing = await fetchStudents();
     const existingRanks = new Set(
@@ -200,7 +259,10 @@ async function processCsvData(text) {
       const name = String(row.Name || "").trim();
       const branch = normalizeBranch(row.Branch || "");
 
-      if (!rank || !name || !branch) {
+      // Validate Rank: numeric only, not empty
+      const isRankValid = /^\d+$/.test(rank);
+
+      if (!rank || !name || !branch || !isRankValid) {
         invalidRows.push(row);
         parsedRows.push({ ...row, Status: "Invalid" });
         return;
@@ -220,8 +282,8 @@ async function processCsvData(text) {
     updateSummary();
     renderPreview();
   } catch (error) {
-    console.error("CSV processing error:", error);
-    showToast("Error processing CSV. Please check the format.", "error");
+    console.error("Validation error:", error);
+    showToast("Error validating records.", "error");
     updateSummary();
     renderPreview();
   }

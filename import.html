@@ -49,16 +49,16 @@
       <div class="import-card">
         <div class="import-card__header">
           <div>
-            <h2 class="section-title">CSV Student Import</h2>
-            <p class="import-card__subtitle">Accepted format: <strong>Rank, Name, Branch</strong></p>
+            <h2 class="section-title">CSV & PDF Student Import</h2>
+            <p class="import-card__subtitle">Accepted format: <strong>Rank, Name, Branch</strong> (CSV or PDF table)</p>
           </div>
         </div>
 
         <div class="import-dropzone" id="csv-dropzone">
-          <input type="file" id="csv-file" accept=".csv" />
+          <input type="file" id="csv-file" accept=".csv, .pdf" />
           <div class="import-dropzone__icon">⬆️</div>
-          <div class="import-dropzone__title">Drop CSV here</div>
-          <div class="import-dropzone__subtitle">or click to browse (Rank, Name, Branch)</div>
+          <div class="import-dropzone__title">Drop CSV or PDF here</div>
+          <div class="import-dropzone__subtitle">or click to browse</div>
         </div>
 
         <div class="import-summary" id="csv-summary">
@@ -136,6 +136,8 @@
   </script>
   <script src="api.js"></script>
   <script src="theme.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+  <script>pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';</script>
   <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
   <script src="import.js"></script>
 </body>

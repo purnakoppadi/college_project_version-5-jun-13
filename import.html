@@ -17,9 +17,9 @@
       <div class="nav-left">
         <div class="queue-header">
           <div class="queue-title">Import Students</div>
-          <div class="queue-subtitle">Upload CSV data into Google Sheets</div>
+          <div class="queue-subtitle">Upload CSV, PDF, or Excel data into Google Sheets</div>
           <div class="queue-meta">
-            <span class="queue-count" id="student-count">Waiting for CSV upload</span>
+            <span class="queue-count" id="student-count">Waiting for file upload</span>
             <span class="queue-dot">&middot;</span>
             <span class="navbar-datetime" id="navbar-datetime">—</span>
           </div>
@@ -49,16 +49,16 @@
       <div class="import-card">
         <div class="import-card__header">
           <div>
-            <h2 class="section-title">CSV & PDF Student Import</h2>
-            <p class="import-card__subtitle">Accepted format: <strong>Rank, Name, Branch</strong> (CSV or PDF table)</p>
+            <h2 class="section-title">CSV, PDF & Excel Student Import</h2>
+            <p class="import-card__subtitle">Accepted format: <strong>Rank, Name, Branch</strong> (CSV, PDF table, or Excel)</p>
           </div>
         </div>
 
         <div class="import-dropzone" id="csv-dropzone">
-          <input type="file" id="csv-file" accept=".csv, .pdf" />
+          <input type="file" id="csv-file" accept=".csv, .pdf, .xlsx, .xls" />
           <div class="import-dropzone__icon">⬆️</div>
-          <div class="import-dropzone__title">Drop CSV or PDF here</div>
-          <div class="import-dropzone__subtitle">or click to browse</div>
+          <div class="import-dropzone__title">Drop CSV, PDF, or Excel file here</div>
+          <div class="import-dropzone__subtitle">Supports .csv, .pdf, .xlsx, .xls</div>
         </div>
 
         <div class="import-summary" id="csv-summary">
@@ -139,6 +139,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
   <script>pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';</script>
   <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="import.js"></script>
 </body>
 </html>

@@ -93,9 +93,14 @@ async function handleFileSelection(file) {
 
   clearImportResult();
 
+  const fileName = file.name.toLowerCase();
+  const isCSV = fileName.endsWith(".csv");
+  const isPDF = fileName.endsWith(".pdf");
+  const isExcel = fileName.endsWith(".xlsx") || fileName.endsWith(".xls");
+
   // Validate file type
-  if (!file.name.endsWith(".csv") && !file.name.endsWith(".pdf")) {
-    showToast("Please upload a CSV or PDF file", "error");
+  if (!isCSV && !isPDF && !isExcel) {
+    showToast("Please upload a CSV, PDF, or Excel (.xlsx/.xls) file", "error");
     return;
   }
 
@@ -107,9 +112,12 @@ async function handleFileSelection(file) {
   }
 
   try {
-    if (file.name.endsWith(".pdf")) {
+    if (isPDF) {
       await processPdfData(file);
       showToast("PDF parsed successfully.", "success");
+    } else if (isExcel) {
+      await processExcelData(file);
+      showToast("Excel file parsed successfully.", "success");
     } else {
       const text = await file.text();
       await processCsvData(text);
@@ -246,6 +254,97 @@ async function processPdfData(file) {
   }
 }
 
+// ============================================
+// EXCEL HANDLING
+// ============================================
+
+async function processExcelData(file) {
+  parsedRows = []; validRows = []; duplicateRows = []; invalidRows = [];
+
+  if (typeof XLSX === 'undefined') {
+    showToast("Excel library (SheetJS) not loaded.", "error");
+    return;
+  }
+
+  try {
+    const arrayBuffer = await file.arrayBuffer();
+    const workbook = XLSX.read(arrayBuffer, { type: "array" });
+
+    // Read the first worksheet
+    const firstSheetName = workbook.SheetNames[0];
+    if (!firstSheetName) {
+      showToast("Excel file contains no worksheets.", "error");
+      updateSummary();
+      renderPreview();
+      return;
+    }
+
+    const worksheet = workbook.Sheets[firstSheetName];
+    // Convert to JSON with header row — each row becomes an object keyed by header
+    const jsonRows = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+
+    if (jsonRows.length === 0) {
+      showToast("No data found in Excel file.", "error");
+      updateSummary();
+      renderPreview();
+      return;
+    }
+
+    // Build a header map: lowercase header → original header key
+    // This makes column detection case-insensitive and order-independent
+    const sampleRow = jsonRows[0];
+    const originalKeys = Object.keys(sampleRow);
+    const headerMap = {};
+    originalKeys.forEach(key => {
+      headerMap[String(key).trim().toLowerCase()] = key;
+    });
+
+    // Detect required columns by header name
+    const rankKey = headerMap["rank"];
+    const nameKey = headerMap["applicant name"];
+    const branchKey = headerMap["branch"];
+
+    if (!rankKey || !nameKey || !branchKey) {
+      const missing = [];
+      if (!rankKey) missing.push("Rank");
+      if (!nameKey) missing.push("Applicant Name");
+      if (!branchKey) missing.push("Branch");
+      showToast(`Missing required column(s): ${missing.join(", ")}`, "error");
+      updateSummary();
+      renderPreview();
+      return;
+    }
+
+    // Map Excel rows to the standard { Rank, Name, Branch } format
+    const mappedRows = [];
+    jsonRows.forEach(row => {
+      const rank = String(row[rankKey] || "").trim();
+      const name = String(row[nameKey] || "").trim();
+      const branch = normalizeBranch(String(row[branchKey] || "").trim());
+
+      // Skip completely blank rows
+      if (!rank && !name && !branch) return;
+
+      mappedRows.push({ Rank: rank, Name: name, Branch: branch });
+    });
+
+    if (mappedRows.length === 0) {
+      showToast("No valid student records found in Excel file.", "error");
+      updateSummary();
+      renderPreview();
+      return;
+    }
+
+    await validateAndPopulateRows(mappedRows);
+
+  } catch (err) {
+    console.error("Excel processing error:", err);
+    showToast("Failed to parse Excel file.", "error");
+    updateSummary();
+    renderPreview();
+  }
+}
+
 async function validateAndPopulateRows(mappedRows) {
   try {
     const existing = await fetchStudents();
@@ -305,7 +404,7 @@ function updateSummary() {
 
   if (countEl) {
     if (parsedRows.length === 0) {
-      countEl.textContent = "Waiting for CSV upload";
+      countEl.textContent = "Waiting for file upload";
     } else {
       countEl.textContent = `${validRows.length} ready to import`;
     }
